@@ -55,7 +55,7 @@ func (g *Gateway) state() (result, error) {
 			unknown++
 		}
 	}
-	return result{"merchants": ms, "shops": shops, "orders": list, "stats": result{"count": len(today), "paid": paid, "total": amount(total), "fee": amount(fee), "retry": retry, "unknown": unknown}}, nil
+	return result{"fee_defaults": feeDefaults, "merchants": ms, "shops": shops, "orders": list, "stats": result{"count": len(today), "paid": paid, "total": amount(total), "fee": amount(fee), "retry": retry, "unknown": unknown}}, nil
 }
 
 func storeConfig(db *sql.DB, table, id string, value any, previous string) bool {
@@ -119,6 +119,9 @@ func (g *Gateway) merchant(m Merchant) (Merchant, bool) {
 
 func (g *Gateway) shop(s Shop) (Shop, bool) {
 	s.Base = strings.TrimRight(s.Base, "/")
+	if s.ID == "" {
+		s.usePlatformFee(nil)
+	}
 	u, err := url.Parse(s.Base)
 	if err != nil || u.Scheme != "https" || u.User != nil || u.Hostname() == "" || u.RawQuery != "" || u.Fragment != "" || s.Name == "" || s.Goods == "" || s.method() == "" || fen(s.Rate) < 0 || fen(s.Rate) > 10000 || fen(s.Minimum) < 0 || fen(s.Minimum) > 10000 || fen(s.Single) < 0 || fen(s.Daily) < 0 {
 		return s, false
@@ -135,6 +138,7 @@ func (g *Gateway) shop(s Shop) (Shop, bool) {
 			return s, false
 		}
 		previous = encode(old)
+		s.usePlatformFee(&old)
 		if s.Token == "" {
 			if old.Base != s.Base {
 				return s, false

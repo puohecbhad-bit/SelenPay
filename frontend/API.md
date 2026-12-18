@@ -9,3 +9,5 @@ POST /cloud/register {email,password,code,cap_token} => {msg} uses invitation co
 POST /cloud/inspect {base,token,goods} → {goods,name,minimum_quantity,stock,channels:[{id,name,unit,quantity,principal,total,fee}]}. Authenticated read-only preview, no persisted credentials. Unknown stock is null. Monetary amounts are decimal strings. Each platform is selected by its canonical shopApi URL.
 
 Shop responses include has_token only. POST /cloud/shop accepts optional token, blank keeps the saved credential, clear_token=true removes it. POST /cloud/inspect accepts optional token and reports channel_source=known or shop. A quote does not verify channel activation.
+
+GET /cloud/state includes fee_defaults[base][channel] with decimal strings rate (percent) and minimum (CNY). New shops and channel changes use these defaults. Send empty strings for both fields to reset legacy custom fees, or resubmit the stored pair unchanged to retain it on the same channel.

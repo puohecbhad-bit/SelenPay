@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { ArrowLeft, Boxes, ExternalLink, KeyRound, Pencil, Plus, Radio, Store, X } from 'lucide-react'
-import { api, type App, type PageProps, type Shop } from './api'
+import { api, type App, type FeeDefaults, type PageProps, type Shop, type ShopFee } from './api'
 import { CopyValue } from './ui'
 import './apps.css'
 
@@ -12,19 +12,27 @@ const merchantPages = new Map([
   [catfk, 'https://catfk.com/merchant'],
 ])
 const platformName = (base: string) => platforms.get(base) ?? base
-const hasToken = (shop: Shop & { has_token?: boolean }) => shop.has_token === true
+const hasToken = (shop: Shop) => shop.has_token === true
+const digitalFee = { rate: '6', minimum: '0.10' }
+const wechatFee = { rate: '2.8', minimum: '0' }
+const fallbackFees: FeeDefaults = {
+  [shuzifa]: { '1': digitalFee, '4': digitalFee, '5': digitalFee },
+  [catfk]: { '1': { rate: '1.8', minimum: '0' }, '4': wechatFee, '5': wechatFee },
+}
+function feeText(fee: ShopFee) {
+  return `费率 ${Number(fee.rate)}% · 每单最低 ¥${Number(fee.minimum).toFixed(2)}`
+}
 const channels: Record<string, string> = { '1': '支付宝 PC', '4': '微信 Native', '5': '微信 JSPay' }
 const methods: Record<string, string> = { wxpay: '微信支付', alipay: '支付宝' }
 const blankShop: Shop = {
   id: '', base: shuzifa, name: '', goods: '', channel: '1', priority: 1, enabled: true,
-  rate: '0', minimum: '0', single: '0', daily: '0',
+  rate: '', minimum: '', single: '0', daily: '0',
 }
 const blankApp: App = {
   pid: '', name: '', domains: [], methods: [], shops: [], notify_url: '', return_url: '',
   enabled: true, fixed: false,
 }
-const fees = [
-  ['rate', '费率（%）'], ['minimum', '最低费用（元）'],
+const limits = [
   ['single', '单笔限额（元）'], ['daily', '每日限额（元）'],
 ] as const
 
@@ -72,14 +80,20 @@ function MerchantCenter({ base, close }: { base: string; close: () => void }) {
   </dialog>
 }
 
-function ShopFields({ shop, inspecting, setInspecting }: {
-  shop: Shop; inspecting: boolean; setInspecting: (busy: boolean) => void
+function ShopFields({ shop, feeDefaults, inspecting, setInspecting }: {
+  shop: Shop; feeDefaults: FeeDefaults; inspecting: boolean; setInspecting: (busy: boolean) => void
 }) {
   const [base, setBase] = useState(shop.base)
   const [merchant, setMerchant] = useState(false)
   const [name, setName] = useState<string | undefined>(shop.name)
   const [goods, setGoods] = useState(shop.goods)
   const [channel, setChannel] = useState(shop.channel)
+  const [restoreFee, setRestoreFee] = useState(false)
+  const preset = feeDefaults?.[base]?.[channel] ?? fallbackFees[base]?.[channel]
+  const legacy = !!shop.id && channel === shop.channel && (!preset ||
+    Number(shop.rate) !== Number(preset.rate) || Number(shop.minimum) !== Number(preset.minimum))
+  const keepFee = legacy && !restoreFee
+  const activeFee = keepFee ? shop : preset
   const [result, setResult] = useState<Inspection>()
   const [error, setError] = useState('')
   const [token, setToken] = useState('')
@@ -109,7 +123,7 @@ function ShopFields({ shop, inspecting, setInspecting }: {
       setGoods(data.goods)
       setName(previous => previous?.trim() ? previous : undefined)
       setResult(data)
-      setChannel(data.channels.find(item => item.id === channel)?.id ?? data.channels[0]?.id ?? shop.channel)
+      setChannel(current => data.channels.find(item => item.id === current)?.id ?? data.channels[0]?.id ?? shop.channel)
     } catch (error) {
       if (request !== revision.current) return
       setResult(undefined)
@@ -170,7 +184,17 @@ function ShopFields({ shop, inspecting, setInspecting }: {
         ? result.channels.map(item => <option key={item.id} value={item.id}>{item.name}（{item.id}）</option>)
         : Object.entries(channels).map(([id, name]) => <option value={id} key={id}>{name}（{id}）</option>)}
     </select></label>
-    {!usesToken && <small>免 Token 模式仅查询支付宝 PC（1）、微信 Native（4）、微信 JSPay（5）的报价。获得报价不代表店铺已开通该渠道，请在商家中心核对渠道、费率和最低费用。</small>}
+    {!usesToken && <small>免 Token 模式仅查询支付宝 PC（1）、微信 Native（4）、微信 JSPay（5）的报价。获得报价不代表店铺已开通该渠道，请在商家中心确认。</small>}
+    <fieldset className="stack">
+      <legend>{keepFee ? '原店铺费率' : '平台费率'}</legend>
+      <output aria-live="polite">{activeFee ? feeText(activeFee) : '暂无平台费率预设'}</output>
+      {keepFee && <input type="hidden" name="keep_fee" value="1" />}
+      {legacy && preset && <>
+        <label><input type="checkbox" checked={restoreFee} onChange={event => setRestoreFee(event.target.checked)} />恢复平台费率</label>
+        <small>{keepFee ? `平台预设为${feeText(preset)}。默认保留原值，切换渠道后使用新渠道的预设。`
+          : `保存后将替换原配置（${feeText(shop)}）。`}</small>
+      </>}
+    </fieldset>
     {result && <section className="shop-quote" aria-live="polite">
       <div className="sp-between">
         <b>{result.name}</b>
@@ -180,13 +204,12 @@ function ShopFields({ shop, inspecting, setInspecting }: {
       {quote ? <>
         <div>{quote.name} · 单价 ¥{quote.unit} × {quote.quantity}</div>
         <div className="sp-between"><span>本金 ¥{quote.principal}</span><span>手续费 ¥{quote.fee}</span><b>合计 ¥{quote.total}</b></div>
-        <small>本次试算仅供参考。请按平台实际收费填写费率和最低费用，确认后手动保存。</small>
+        <small>本次试算仅供参考。平台费率随支付渠道自动匹配，确认后保存。</small>
       </> : <small>未获取到渠道报价，请核对商品或手动配置。</small>}
     </section>}
     <div className="grid">
-      {fees.map(([field, title]) => <label key={field}>{title}
-        <input type="number" min="0" step="0.01" required name={field} defaultValue={shop[field]}
-          max={field === 'rate' || field === 'minimum' ? 100 : undefined} />
+      {limits.map(([field, title]) => <label key={field}>{title}
+        <input type="number" min="0" step="0.01" required name={field} defaultValue={shop[field]} />
       </label>)}
       <label>优先级<input required type="number" step="1" name="priority" defaultValue={shop.priority} /></label>
     </div>
@@ -269,8 +292,8 @@ function AppFields({ app, shops }: { app: App; shops: Shop[] }) {
 type Resource = App | Shop
 type Credentials = { pid: string; key?: string }
 
-function Editor({ item, shops, close, refresh }: {
-  item: Resource; shops: Shop[]; close: () => void; refresh: PageProps['refresh']
+function Editor({ item, state, close, refresh }: PageProps & {
+  item: Resource; close: () => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [busy, setBusy] = useState(false)
@@ -312,12 +335,14 @@ function Editor({ item, shops, close, refresh }: {
         const base = item.id ? item.base : read('base')
         if (!platforms.has(base)) throw new Error('请选择数字发或 CatFK 店铺。')
         const clearToken = hasToken(item) && form.has('clear_token')
+        const keepFee = item.id && item.channel === read('channel') && form.has('keep_fee')
         await api('/cloud/shop', {
           ...common, id: item.id, base, token: clearToken ? '' : read('token'),
           ...(clearToken && { clear_token: true }),
           goods: item.id ? read('goods') : productId(base, read('goods')),
           channel: read('channel'), priority: Number(read('priority')),
-          rate: read('rate'), minimum: read('minimum'), daily: read('daily'), single: read('single'),
+          rate: keepFee ? item.rate : '', minimum: keepFee ? item.minimum : '',
+          daily: read('daily'), single: read('single'),
         })
         close()
       }
@@ -343,8 +368,8 @@ function Editor({ item, shops, close, refresh }: {
       </div>
       {isApp ? <>
         <label>应用名称<input name="name" required defaultValue={item.name} /></label>
-        <AppFields app={item} shops={shops} />
-      </> : <ShopFields shop={item} inspecting={inspecting} setInspecting={setInspecting} />}
+        <AppFields app={item} shops={state.shops} />
+      </> : <ShopFields shop={item} feeDefaults={state.fee_defaults} inspecting={inspecting} setInspecting={setInspecting} />}
       <label><input type="checkbox" name="enabled" defaultChecked={item.enabled} />启用{isApp ? '应用' : '店铺'}</label>
       <small>取消启用后保存即可停用，历史订单仍可查单。</small>
       {error && <p role="alert">{error}</p>}
@@ -403,7 +428,7 @@ export default function Apps({ state, refresh }: PageProps) {
     </div>}
     {!resources.length && <div className="card sp-center">
       <Icon size={32} /><h2>暂无{title}</h2>
-      <p className="muted">{isShop ? '添加数字发或 CatFK 店铺，选择已开通的支付渠道并核对费率。' : '创建应用需要绑定店铺并验证回调域名。'}</p>
+      <p className="muted">{isShop ? '添加数字发或 CatFK 店铺，选择已开通的渠道后自动匹配平台费率。' : '创建应用需要绑定店铺并验证回调域名。'}</p>
     </div>}
     <div className="grid">{resources.map(resource => {
       const app = 'pid' in resource
@@ -417,9 +442,10 @@ export default function Apps({ state, refresh }: PageProps) {
           <p>{resource.methods.map(method => methods[method]).join(' · ')}　{resource.shops.length} 家店铺</p>
           <small>{resource.domains.join('、')}</small>
         </div> : <div>
-          <p>{platformName(resource.base)} · {channels[resource.channel]} · 费率 {resource.rate}% · 优先级 {resource.priority}</p>
+          <p>{platformName(resource.base)} · {channels[resource.channel]} · 优先级 {resource.priority}</p>
+          <p>{feeText(resource)}</p>
           <small>商品 ID　{resource.goods} · {hasToken(resource) ? '已配置 Token' : '免 Token'}</small>
-          {!hasToken(resource) && <p className="muted">探测仅核对商品报价，请在商家中心确认渠道已开通及实际费率。</p>}
+          {!hasToken(resource) && <p className="muted">探测仅核对商品报价，请在商家中心确认渠道已开通。</p>}
           {resource.base === catfk && <p className="muted">单笔本金 &lt; ¥100，不含手续费</p>}
         </div>}
         <div className="row">
@@ -428,6 +454,6 @@ export default function Apps({ state, refresh }: PageProps) {
         </div>
       </section>
     })}</div>
-    {item && <Editor item={item} shops={state.shops} refresh={refresh} close={() => setItem(undefined)} />}
+    {item && <Editor item={item} state={state} refresh={refresh} close={() => setItem(undefined)} />}
   </div>
 }

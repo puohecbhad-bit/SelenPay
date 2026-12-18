@@ -257,6 +257,19 @@ function operate(operation, item, trigger) {
   })
 }
 
+function updatePlatformFee() {
+  const base = fields.base.value.trim().replace(/\/+$/, '')
+  const channel = fields.channel.value
+  const fee = state?.fee_defaults?.[base]?.[channel]
+  const keep = editing && editing.base === base && editing.channel === channel
+  for (const key of ['rate','minimum']) {
+    fields[key].readOnly = !!fee
+    if (fee) fields[key].value = keep ? editing[key] : fee[key]
+  }
+}
+fields.base.addEventListener('input', updatePlatformFee)
+fields.channel.addEventListener('change', updatePlatformFee)
+
 function edit(item) {
   editing = item
   form.reset()
@@ -280,6 +293,7 @@ function edit(item) {
       }
     }
   }
+  if (!merchant) updatePlatformFee()
   editor.showModal()
 }
 

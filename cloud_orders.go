@@ -122,7 +122,7 @@ func (g *Gateway) orderState(u cloudAccount) (result, error) {
 		return nil, err
 	}
 	l := u.limits()
-	return result{"email": u.Email, "plan": u.Plan, "expires": u.Expires, "used": used, "quota": l.Quota, "max_apps": l.Apps, "max_shops": l.Shops, "apps": apps, "shops": views, "orders": orders, "logs": logs, "stats": stats}, nil
+	return result{"fee_defaults": feeDefaults, "email": u.Email, "plan": u.Plan, "expires": u.Expires, "used": used, "quota": l.Quota, "max_apps": l.Apps, "max_shops": l.Shops, "apps": apps, "shops": views, "orders": orders, "logs": logs, "stats": stats}, nil
 }
 
 func (g *Gateway) cloudOrders(w http.ResponseWriter, r *http.Request, u cloudAccount) {

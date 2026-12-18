@@ -10,7 +10,14 @@ export interface App {
   fixed: boolean
 }
 
-export interface Shop {
+export interface ShopFee {
+  rate: string
+  minimum: string
+}
+
+export type FeeDefaults = Record<string, Record<string, ShopFee>>
+
+export interface Shop extends ShopFee {
   id: string
   name: string
   base: string
@@ -18,8 +25,7 @@ export interface Shop {
   channel: string
   priority: number
   enabled: boolean
-  rate: string
-  minimum: string
+  has_token?: boolean
   single: string
   daily: string
 }
@@ -50,6 +56,7 @@ export interface Log {
 }
 
 export interface State {
+  fee_defaults: FeeDefaults
   email: string
   plan: string
   expires: number

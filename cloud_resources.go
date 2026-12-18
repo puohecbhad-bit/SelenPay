@@ -205,7 +205,7 @@ func (g *Gateway) cloudResources(w http.ResponseWriter, r *http.Request, u cloud
 		if s.ID == "" || strings.Contains(s.Goods, "://") {
 			s.Goods = shopGoodsID(s.Base, s.Goods)
 		}
-		if !validResourceShop(s) {
+		if !supportedShopBase(s.Base) || s.method() == "" {
 			break
 		}
 		if s.Token != "" {
@@ -215,6 +215,7 @@ func (g *Gateway) cloudResources(w http.ResponseWriter, r *http.Request, u cloud
 			}
 		}
 		if s.ID == "" {
+			s.usePlatformFee(nil)
 			s.ID = secret(8)
 		} else {
 			if !owns(g.db, u.ID, "shops", s.ID) {
@@ -225,11 +226,12 @@ func (g *Gateway) cloudResources(w http.ResponseWriter, r *http.Request, u cloud
 				break
 			}
 			previous = encode(old)
+			s.usePlatformFee(&old)
 			if s.Token == "" && !input.ClearToken {
 				s.Token = old.Token
 			}
 		}
-		if !g.saveResource(ctx, u.ID, "shops", s.ID, previous, s) {
+		if !validResourceShop(s) || !g.saveResource(ctx, u.ID, "shops", s.ID, previous, s) {
 			break
 		}
 		g.adapters.Clear()
