@@ -1,6 +1,22 @@
 import { createElement, useEffect, useState } from 'react'
 import { Check, Copy, Moon } from 'lucide-react'
 
+const supportEmail = 'support@selenpay.selenapi.com'
+
+export function SupportEmail() {
+  return <a href={`mailto:${supportEmail}`}>{supportEmail}</a>
+}
+
+export function SiteFooter() {
+  return <footer className="sp-between muted site-footer">
+    <div>SelenPay Cloud 由个人独立运营<br /><SupportEmail /></div>
+    <nav aria-label="页脚">
+      <a href="/docs">接入文档</a><a href="/terms">服务条款</a><a href="/privacy">隐私政策</a>
+      <a href="/dashboard">控制台</a>
+    </nav>
+  </footer>
+}
+
 export function CharacterMoon() {
   useEffect(() => {
     if (customElements.get('selen-moon') || document.querySelector('script[src="/assets/moon.js"]')) return

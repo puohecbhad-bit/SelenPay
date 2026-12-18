@@ -39,3 +39,7 @@ Cap 使用站内 /assets/cap 资源和 /cloud/cap/ 接口，挑战和一次性�
 ## 平台手续费
 
 新建店铺和切换渠道时使用服务端预设。数字发全渠道 6%，每单最低 ¥0.10。CatFK 支付宝 1.8%，微信 Native 和 JSPay 均为 2.8%，无最低费用。整单手续费向上取整到分后与最低费用取较大值。历史配置保持原值，编辑时可以恢复平台预设。订单仍校验上游实际报价和建单金额。
+
+## 公开文档与版本
+
+部署前运行前端构建，生成 /docs、/terms、/privacy 所用的 HTML 和 /docs/merchant.py。示例源码与文档展示内容来自同一个 TypeScript 常量，测试 TestMerchantDocsExample 使用本地模拟订单检查签名和回调。修改服务条款或隐私政策时，同步更新 frontend/src/Legal.tsx 与 cloud_auth.go 的 policyVersion，保留已发布版本对应的提交。注册时需主动接受条款并确认阅读隐私政策。邮箱验证完成时，注册事务写入 cloud_audit 的 register.policies 事件，包含用户 ID、版本和确认时间。未完成注册时若版本变更，需要重新发起注册。旧账户不会产生历史确认记录。

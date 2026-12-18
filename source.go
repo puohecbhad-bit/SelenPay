@@ -15,15 +15,25 @@ func (g *Gateway) registerCloud(mux *http.ServeMux) {
 	static, _ := fs.Sub(cloudFiles, "cloudstatic")
 	mux.HandleFunc("POST /cloud/cap/challenge", g.capHandler)
 	mux.HandleFunc("POST /cloud/cap/redeem", g.capHandler)
+	mux.HandleFunc("GET /docs/merchant.py", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Disposition", `attachment; filename="merchant.py"`)
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		http.ServeFileFS(w, r, static, "merchant.py")
+	})
 	mux.Handle("GET /cloud-assets/", http.FileServerFS(static))
-	for _, path := range []string{"/{$}", "/login", "/register", "/verify", "/forgot", "/reset", "/docs", "/dashboard", "/dashboard/"} {
+	for _, path := range []string{"/{$}", "/login", "/register", "/verify", "/forgot", "/reset", "/docs", "/terms", "/privacy", "/dashboard", "/dashboard/"} {
 		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) {
 			frames := "frame-src 'none'; "
 			if r.URL.Path == "/dashboard/shops" || r.URL.Path == "/dashboard/shops/" {
 				frames = "frame-src https://catfk.com https://www.shuzifa.com; "
 			}
 			w.Header().Set("Content-Security-Policy", frames+"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'")
-			http.ServeFileFS(w, r, static, "index.html")
+			file := "index.html"
+			switch r.URL.Path {
+			case "/docs", "/terms", "/privacy":
+				file = r.URL.Path[1:] + ".html"
+			}
+			http.ServeFileFS(w, r, static, file)
 		})
 	}
 	for _, route := range []string{"GET /admin/cloud", "POST /admin/code", "POST /admin/account"} {

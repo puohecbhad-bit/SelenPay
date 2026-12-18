@@ -64,7 +64,7 @@ func TestCloudWorkspaceLifecycle(t *testing.T) {
 		hash, e := bcrypt.GenerateFromPassword([]byte(pass), bcrypt.MinCost)
 		require.NoError(t, e)
 		code := secret(16)
-		_, e = db.Exec("INSERT INTO cloud_challenges VALUES($1,'verify',$2,$3,$4)", email, authDigest(code), encode(registrationProof{PasswordHash: string(hash)}), time.Now().Unix()+900)
+		_, e = db.Exec("INSERT INTO cloud_challenges VALUES($1,'verify',$2,$3,$4)", email, authDigest(code), encode(registrationProof{TermsVersion: policyVersion, PrivacyVersion: policyVersion, AcknowledgedAt: time.Now().Unix(), PasswordHash: string(hash)}), time.Now().Unix()+900)
 		require.NoError(t, e)
 		run(nil, "/cloud/verify", result{"email": email, "code": code}, 200)
 		_, cookie := run(nil, "/cloud/login", result{"email": email, "password": pass}, 200)

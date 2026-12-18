@@ -67,6 +67,11 @@ func TestCapAndMail(t *testing.T) {
 	for _, op := range []string{"register", "verify", "login", "forgot", "reset"} {
 		postAuth(op, encode(body), 400)
 	}
+	postAuth("register", withProof(t, db, encode(body)), 400)
+	body["terms_version"] = policyVersion
+	body["privacy_version"] = "expired"
+	postAuth("register", withProof(t, db, encode(body)), 400)
+	body["privacy_version"] = policyVersion
 	require.Zero(t, sends)
 	raw := withProof(t, db, encode(body))
 	postAuth("register", raw, 200)
@@ -80,6 +85,9 @@ func TestCapAndMail(t *testing.T) {
 	var plan string
 	require.NoError(t, db.QueryRow("SELECT plan FROM cloud_users WHERE email=$1", body["email"]).Scan(&plan))
 	require.Equal(t, "free", plan)
+	var versions string
+	require.NoError(t, db.QueryRow("SELECT object FROM cloud_audit WHERE action='register.policies' AND uid=(SELECT id FROM cloud_users WHERE email=$1)", body["email"]).Scan(&versions))
+	require.JSONEq(t, encode(result{"terms_accepted": policyVersion, "privacy_read": policyVersion}), versions)
 	postAuth("verify", withProof(t, db, encode(body)), 400)
 	postAuth("forgot", withProof(t, db, encode(body)), 200)
 	require.Equal(t, 2, sends)

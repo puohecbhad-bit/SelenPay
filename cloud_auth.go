@@ -30,6 +30,7 @@ CREATE INDEX IF NOT EXISTS cloud_challenges_exp ON cloud_challenges(expires);
 CREATE TABLE IF NOT EXISTS cloud_throttle(bucket TEXT PRIMARY KEY,hits INTEGER NOT NULL,expires BIGINT NOT NULL);
 CREATE INDEX IF NOT EXISTS cloud_throttle_exp ON cloud_throttle(expires);`
 
+const policyVersion = "2026-12-19"
 const cloudCookie = "__Host-selenpay"
 const cloudLifetime = 7 * 24 * 3600
 
@@ -167,6 +168,8 @@ func (g *Gateway) cloudAuth(w http.ResponseWriter, r *http.Request) {
 	}
 	var in struct {
 		Email, Password, Code string
+		TermsVersion          string `json:"terms_version"`
+		PrivacyVersion        string `json:"privacy_version"`
 		CapToken              string `json:"cap_token"`
 	}
 	if json.NewDecoder(r.Body).Decode(&in) != nil {
@@ -255,6 +258,10 @@ func (g *Gateway) cloudAuth(w http.ResponseWriter, r *http.Request) {
 			reply(503, "邮箱验证暂不可用，请稍后注册")
 			return
 		}
+		if op == "register" && (in.TermsVersion != policyVersion || in.PrivacyVersion != policyVersion) {
+			reply(400, "请刷新注册页，阅读并同意最新服务条款、确认已阅读隐私政策")
+			return
+		}
 		if utf8.RuneCountInString(in.Password) < 12 || len(in.Password) > 72 {
 			reply(400, "密码至少 12 个字符，最多 72 字节")
 			return
@@ -270,7 +277,7 @@ func (g *Gateway) cloudAuth(w http.ResponseWriter, r *http.Request) {
 				reply(429, "发送过于频繁，请稍后重试")
 				return
 			}
-			if g.issueChallenge(m, email, "verify", encode(registrationProof{PasswordHash: hash})) != nil {
+			if g.issueChallenge(m, email, "verify", encode(registrationProof{PasswordHash: hash, TermsVersion: in.TermsVersion, PrivacyVersion: in.PrivacyVersion, AcknowledgedAt: now})) != nil {
 				fail()
 				return
 			}
@@ -288,6 +295,7 @@ func (g *Gateway) cloudAuth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback()
+	var pending registrationProof
 	if op != "register" {
 		var payload string
 		err = tx.QueryRow("DELETE FROM cloud_challenges WHERE email=$1 AND purpose=$2 AND digest=$3 AND expires>$4 RETURNING payload", email, op, authDigest(code), time.Now().Unix()).Scan(&payload)
@@ -318,8 +326,7 @@ func (g *Gateway) cloudAuth(w http.ResponseWriter, r *http.Request) {
 			reply(200, "密码已重置，请重新登录")
 			return
 		}
-		var pending registrationProof
-		if json.Unmarshal([]byte(payload), &pending) != nil || pending.PasswordHash == "" {
+		if json.Unmarshal([]byte(payload), &pending) != nil || pending.PasswordHash == "" || pending.TermsVersion != policyVersion || pending.PrivacyVersion != policyVersion || pending.AcknowledgedAt <= 0 {
 			reply(400, "请重新注册")
 			return
 		}
@@ -335,7 +342,10 @@ func (g *Gateway) cloudAuth(w http.ResponseWriter, r *http.Request) {
 		reply(409, "邮箱已注册")
 		return
 	}
-	// Honour invitations already in flight before the open registration rollout.
+	if _, err = tx.Exec("INSERT INTO cloud_audit(uid,action,object,created) VALUES($1,$2,$3,$4)", uid, "register.policies", encode(result{"terms_accepted": pending.TermsVersion, "privacy_read": pending.PrivacyVersion}), pending.AcknowledgedAt); err != nil {
+		fail()
+		return
+	}
 	if inviteDigest != "" {
 		if err = redeemDigest(tx, uid, inviteDigest); err != nil {
 			reply(400, "旧激活码已失效，请重新注册")

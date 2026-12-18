@@ -40,4 +40,8 @@ func (m authMailer) sendResend(to, purpose, code string) error {
 	return nil
 }
 
-type registrationProof struct{ PasswordHash, InviteDigest string }
+type registrationProof struct {
+	PasswordHash, InviteDigest   string
+	TermsVersion, PrivacyVersion string
+	AcknowledgedAt               int64
+}

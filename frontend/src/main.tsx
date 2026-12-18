@@ -7,7 +7,7 @@ import {
 } from 'lucide-react'
 import './global.css'
 import { api, type PageProps, type State } from './api'
-import { Brand, CharacterMoon, statuses } from './ui'
+import { Brand, CharacterMoon, SiteFooter, statuses } from './ui'
 import Public from './Public'
 import Apps from './Apps'
 import Orders from './Orders'
@@ -170,6 +170,7 @@ function Dashboard() {
       {error && <p role="alert">{error}，请刷新重试。</p>}
       {!Page ? <a href="/dashboard">返回概览</a> : state ? <Page state={state} refresh={refresh} />
         : loading && <div className="sp-center" role="status">正在加载控制台…</div>}
+      <SiteFooter />
     </main>
   </div>
 }

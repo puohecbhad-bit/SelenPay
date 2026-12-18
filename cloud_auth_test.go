@@ -60,7 +60,7 @@ func TestCloudAuthLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	exec("INSERT INTO cloud_challenges VALUES('a@example.com','verify',$1,$2,$3)", authDigest("first"), encode(registrationProof{PasswordHash: string(pass)}), time.Now().Unix()+60)
+	exec("INSERT INTO cloud_challenges VALUES('a@example.com','verify',$1,$2,$3)", authDigest("first"), encode(registrationProof{TermsVersion: policyVersion, PrivacyVersion: policyVersion, AcknowledgedAt: time.Now().Unix(), PasswordHash: string(pass)}), time.Now().Unix()+60)
 	w := call("verify", `{"email":"a@example.com","code":"first"}`, 200)
 	if len(w.Result().Cookies()) != 0 {
 		t.Fatal("unexpected session")
@@ -102,7 +102,7 @@ func TestCloudAuthLifecycle(t *testing.T) {
 	exec("UPDATE cloud_sessions SET expires=0")
 	valid(false)
 	exec("INSERT INTO cloud_codes(digest,plan,days,valid_until) VALUES($1,'free',0,$2)", billingDigest("second"), time.Now().Unix()+3600)
-	exec("INSERT INTO cloud_challenges VALUES('b@example.com','verify',$1,$2,$3)", authDigest("verifycode"), encode(registrationProof{hash, billingDigest("second")}), time.Now().Unix()+60)
+	exec("INSERT INTO cloud_challenges VALUES('b@example.com','verify',$1,$2,$3)", authDigest("verifycode"), encode(registrationProof{PasswordHash: hash, InviteDigest: billingDigest("second"), TermsVersion: policyVersion, PrivacyVersion: policyVersion, AcknowledgedAt: time.Now().Unix()}), time.Now().Unix()+60)
 	const verify = `{"email":"b@example.com","code":"verifycode"}`
 	call("verify", verify, 200)
 	call("verify", verify, 400)

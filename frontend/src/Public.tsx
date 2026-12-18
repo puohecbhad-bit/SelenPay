@@ -1,14 +1,17 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { ArrowRight, BookOpen, CodeXml, Layers, Radio } from 'lucide-react'
 import { api } from './api'
-import { Brand, CharacterMoon, CopyValue } from './ui'
+import { Brand, CharacterMoon, CopyValue, SiteFooter, SupportEmail } from './ui'
 import Cap from './Cap'
+import { Legal, policyVersion, Reader } from './Legal'
+import { paymentExample } from './paymentExample'
 import './public.css'
 
 const path = location.pathname.replace(/\/+$/, '')
 const titles: Record<string, string> = {
   '/login': '登录', '/register': '注册账户', '/verify': '验证邮箱',
   '/forgot': '找回密码', '/reset': '重置密码', '/docs': '接入文档',
+  '/terms': '服务条款', '/privacy': '隐私政策',
 }
 
 function Home() {
@@ -49,6 +52,9 @@ function AuthForm({ path, email: address, msg, advance }: {
   const login = path === '/login'
   const needsCode = path === '/verify' || path === '/reset'
   const [emailEnabled, setEmailEnabled] = useState<boolean>()
+  const [agreed, setAgreed] = useState(false)
+  const [readPrivacy, setReadPrivacy] = useState(false)
+  const consentMissing = register && (!agreed || !readPrivacy)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [token, setToken] = useState('')
@@ -62,7 +68,7 @@ function AuthForm({ path, email: address, msg, advance }: {
   }, [register, forgot])
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (busy || !token || (register && !emailEnabled)) return
+    if (busy || !token || consentMissing || (register && !emailEnabled)) return
     const form = new FormData(event.currentTarget)
     const email = String(form.get('email')).trim()
     const code = needsCode ? String(form.get('code') || '').trim() : undefined
@@ -81,6 +87,7 @@ function AuthForm({ path, email: address, msg, advance }: {
     try {
       const result = await api(`/cloud${path}`, {
         email, password: password || undefined, code: code || undefined, cap_token: token,
+        ...(register && { terms_version: policyVersion, privacy_version: policyVersion }),
       })
       if (login) {
         location.replace('/dashboard')
@@ -104,17 +111,28 @@ function AuthForm({ path, email: address, msg, advance }: {
       : register && !emailEnabled ? <p>邮件服务未开启，暂时无法注册。请稍后再试。</p>
       : forgot && !emailEnabled ? <p>邮件服务未开启，请联系管理员协助找回账户。</p>
       : <form onSubmit={submit} className="stack">
-        <label>邮箱<input required type="email" name="email" defaultValue={address} autoComplete="email" placeholder="name@example.com" /></label>
+        <label>邮箱<input required type="email" name="email" defaultValue={address} autoComplete="email" placeholder="请输入邮箱地址" /></label>
         {!forgot && path !== '/verify' && <label>{path === '/reset' ? '新密码' : '密码'}
           <input required type="password" name="password" minLength={12} autoComplete={login ? 'current-password' : 'new-password'} placeholder="至少 12 个字符" />
         </label>}
-        {register && <small>提交后，请使用发送到该邮箱的验证码完成注册。</small>}
+        {register && <div className="consent">
+          <small>提交后，请使用发到该邮箱的验证码完成注册。</small>
+          <label><input type="checkbox" name="terms" required checked={agreed}
+            onChange={event => setAgreed(event.target.checked)} />
+            <span>我已阅读并同意<a href="/terms" target="_blank" rel="noopener noreferrer">《服务条款》</a></span>
+          </label>
+          <label><input type="checkbox" name="privacy" required checked={readPrivacy}
+            onChange={event => setReadPrivacy(event.target.checked)} />
+            <span>我已阅读<a href="/privacy" target="_blank" rel="noopener noreferrer">《隐私政策》</a></span>
+          </label>
+          <small>以上均为 {policyVersion} 版，链接在新标签页打开。</small>
+        </div>}
         {needsCode && <label>
           {path === '/verify' ? '邮箱验证码' : '重置码'}
           <input name="code" required pattern=".*\S.*" autoComplete="one-time-code" defaultValue={params.get('code') || ''} />
         </label>}
         <Cap key={attempt} onToken={setToken} />
-        <button className="btn primary" disabled={busy || !token}>{busy ? '提交中…' : forgot ? '发送重置码' : titles[path]} <ArrowRight /></button>
+        <button className="btn primary" disabled={busy || !token || consentMissing}>{busy ? '提交中…' : forgot ? '发送重置码' : titles[path]} <ArrowRight /></button>
       </form>}
     {error && <p role="alert">{error}</p>}
     <div className="sp-between">
@@ -128,39 +146,80 @@ function AuthForm({ path, email: address, msg, advance }: {
   </section>
 }
 
-const sample = `import hashlib, os, secrets, urllib.parse
-
-params = dict(pid=os.environ["PID"], type="wxpay",
-              out_trade_no=secrets.token_hex(12),
-              name="账户充值", money="10.00",
-              notify_url=os.environ["NOTIFY_URL"],
-              return_url=os.environ["RETURN_URL"])
-raw = "&".join(f"{key}={params[key]}" for key in sorted(params)
-               if key not in ("sign", "sign_type") and params[key])
-params["sign"] = hashlib.md5((raw + os.environ["KEY"]).encode("utf-8")).hexdigest()
-params["sign_type"] = "MD5"
-print(os.environ["PUBLIC_URL"].rstrip("/") + "/submit.php?" + urllib.parse.urlencode(params))`
+function Example() {
+  const [feedback, setFeedback] = useState('')
+  return <>
+    <div className="sp-between">
+      <strong>merchant.py · Python 3.10+</strong>
+      <a className="btn primary" href="/docs/merchant.py" download="merchant.py">下载 merchant.py</a>
+      <button type="button" className="btn" onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(paymentExample)
+          setFeedback('已复制')
+        } catch {
+          setFeedback('请选中代码复制')
+        }
+      }}>{feedback || '复制完整示例'}</button>
+    </div>
+    <pre tabIndex={0} aria-label="Python 签名和回调示例"><code>{paymentExample}</code></pre>
+  </>
+}
 
 function Docs() {
-  return <article className="docs stack">
-    <h1>易支付 V1 接入文档</h1>
-    <nav className="row"><a href="#start">配置</a><a href="#api">接口</a><a href="#sign">签名</a><a href="#notify">回调</a><a href="#amount">金额与对账</a></nav>
+  return <Reader title="易支付 V1 接入文档"
+    intro="从连接第一家店铺到验收第一笔订单。已有易支付客户端可直接配置网关，自己开发的服务端可运行 Python 示例。"
+    contents={[['start', '注册与开店'], ['domains', '域名与应用'], ['amount', '分流、费用与限额'],
+      ['api', '下单接口'], ['query', '查询接口'], ['sign', '签名与幂等'], ['notify', '回调与对账'],
+      ['example', 'Python 示例'], ['checklist', '上线验收'], ['troubleshooting', '常见故障']]}>
     <section id="start" className="card stack">
-      <h2>01　连接店铺和应用</h2>
+      <h2>01　注册与开店</h2>
       <CopyValue label="网关地址 · PUBLIC_URL" value={location.origin} />
+      <p>准备一个可收信的邮箱、有权使用的数字发或 CatFK 店铺、可修改 DNS 的域名和可接收公网 HTTPS 请求的服务端。商户应用发起订单，SelenPay Cloud 选择绑定店铺、生成收银台并查单，确认付款后再通知你的服务端。</p>
       <ol>
+        <li><a href="/register">注册账户</a>，阅读<a href="/terms">服务条款</a>和<a href="/privacy">隐私政策</a>，分别勾选确认。设置至少 12 个字符、最多 72 字节的密码。注册、验证邮箱和登录各需一次 Cap。邮件码有效 15 分钟，重新申请后使用最新一封。</li>
         <li>在<a href="/dashboard/shops">店铺管理</a>新建店铺，选择数字发（<code>https://www.shuzifa.com/shopApi</code>）或 CatFK（<code>https://catfk.com/shopApi</code>）。已有店铺不能更换平台，Token 不能跨平台使用。</li>
-        <li>如需创建商品，点击“商家中心”，在官方页面登录并创建商品。若窗口内无法登录，请在新标签打开。SelenPay 不读取官方页面的登录信息。</li>
+        <li>点击“商家中心”，在官方页面登录，按平台要求开通收款并创建或选择已上架商品。确认商品归属、单价、库存、最低购买量、购买上限和实际支付渠道。若窗口内无法登录，请在新标签打开。SelenPay Cloud 不读取官方登录状态。</li>
         <li>返回配置，填写同平台的完整 <code>/item/商品ID</code> 链接或商品 ID，点击“自动检测”即可查看报价，无需店铺 Token。也可直接手动配置。</li>
         <li>免 Token 模式只查询支付宝 PC（1）、微信 Native（4）和微信 JSPay（5）的报价。获得报价不代表店铺已开通该渠道。请在商家中心确认后，为每个渠道分别建店。选择渠道后会自动显示平台费率和每单最低费用。</li>
         <li>如需查询店铺已开通的渠道，可在“高级设置”填写对应平台的店铺 Token。编辑时留空保留原 Token，勾选“保存时清除已存 Token”并保存即可改用免 Token 模式。</li>
-        <li>在<a href="/dashboard/apps">应用管理</a>添加回调与返回域名，按提示配置 DNS TXT 并验证。绑定店铺、选择支付方式，保存 PID 和仅显示一次的 KEY。密钥只保存在服务端。</li>
-        <li>TokenRouter 选择 EasyPay，apiBase 填网关地址，pid 和 pkey 填应用凭据。业务站点通知路径为 <code>/api/v1/payment/webhook/easypay</code>，返回路径为 <code>/payment/result</code>。关闭重复手续费和退款，推荐页面跳转模式。</li>
+        <li>检测只查询商品、渠道和起购数量的报价，不下单、不自动保存。商品 ID 允许 1–128 个英文字母、数字、下划线或短横线。请核对回填值与渠道，填写限额和优先级，启用并保存，再点“探测”。切换平台会清空商品与 Token。提供 Token 后若查询失败，系统不会自动改用免 Token 模式。</li>
       </ol>
+      <p>在<a href="/dashboard/billing">套餐与用量</a>核对资源额度。停用的应用和店铺仍占用配置名额。套餐周期与 UTC+8 自然月的订单计数分别计算。</p>
+    </section>
+    <section id="domains" className="stack">
+      <h2>02　验证域名并创建应用</h2>
+      <ol>
+        <li>在<a href="/dashboard/apps">应用管理</a>新建应用，选择至少一种支付方式并绑定本账户下匹配的店铺。一个应用可同时绑定两种平台。</li>
+        <li>输入精确主机名，例如 <code>pay.example.com</code>，点击“验证域名”。每个主机名单独验证，不带协议、通配符、端口、路径或末尾的点。云端接受最长 243 个字符的 ASCII 域名。</li>
+        <li>在 DNS 服务商处添加 TXT。完整记录名为 <code>_selenpay.pay.example.com</code>。若服务商自动追加 <code>example.com</code>，主机记录只填 <code>_selenpay.pay</code>。记录值原样复制控制台生成的字符串，不能填应用 KEY。</li>
+        <li>用下面的命令检查公网解析。记录值一致后点击“重新验证”，确认域名已加入列表。通知和返回地址的主机名不同，就分别验证。不要将尚有回调的域名从应用中移除。</li>
+      </ol>
+      <pre><code>dig +short TXT _selenpay.pay.example.com</code></pre>
+      <p>通知地址用于服务器接收 GET 请求，例如 <code>https://pay.example.com/notify</code>。返回地址用于付款人回到业务页面，可留空。两者都用 HTTPS，主机须精确匹配，勿带显式端口、用户凭据、反斜杠或片段。建议使用无查询串的独立路径。</p>
+      <p>非固定模式在下单字段为空时使用应用默认地址。固定模式要求填写通知地址，并在验签后覆盖请求中的两种地址，返回地址留空也会覆盖。先对实际提交的字段签名。保存后立即保管 PID 和只显示一次的 KEY，KEY 仅放服务端。</p>
+      <h3>连接 TokenRouter</h3>
+      <p>选择 EasyPay，<code>apiBase</code> 填本页顶部的网关地址，<code>pid</code> 和 <code>pkey</code> 填应用凭据。业务站点通知路径为 <code>/api/v1/payment/webhook/easypay</code>，返回路径为 <code>/payment/result</code>。关闭重复手续费和退款，推荐页面跳转模式。单独联调新实例，旧订单仍由原实例处理。TokenRouter 以 <code>COMPLETED</code> 为入账依据。</p>
       <p>重置后旧密钥立即失效，后续通知使用新密钥。停用应用会阻止新下单，历史订单仍可对账和通知。停用店铺不影响历史查单。</p>
     </section>
+    <section id="amount" className="stack">
+      <h2>03　分流、费用与限额</h2>
+      <p>系统从应用绑定的已启用店铺中按支付方式筛选。优先级数字越小越先尝试，同值按店铺 ID 升序。检查本金上限、库存、购买量、实时报价及实付限额后选择一个店铺，不拆单。仅在尚未建单或上游明确拒绝该渠道时尝试下一家，结果不明时停止分流。</p>
+      <div className="table-wrap"><table>
+        <thead><tr><th>店铺平台</th><th>渠道 ID 与支付方式</th><th>预设费率</th><th>每单最低</th></tr></thead>
+        <tbody>
+          <tr><td>数字发</td><td>1 支付宝 PC、4 微信 Native、5 微信 JSPay</td><td>6%</td><td>¥0.10</td></tr>
+          <tr><td>CatFK</td><td>1 支付宝 PC</td><td>1.8%</td><td>¥0.00</td></tr>
+          <tr><td>CatFK</td><td>4 微信 Native、5 微信 JSPay</td><td>2.8%</td><td>¥0.00</td></tr>
+        </tbody>
+      </table></div>
+      <p>新店铺和切换渠道时自动采用平台费率。旧店铺默认保留原配置，也可勾选“恢复平台费率”。<code>alipay</code> 匹配 1，<code>wxpay</code> 匹配 4 或 5。业务接口按支付方式请求，不传上游渠道 ID。</p>
+      <p>用整数分计算。本金除以商品单价必须得到正整数购买量，满足起购量、库存及上限。整单本金乘费率，向上取整到分，再与每单最低费取较大值。业务订单接受的实付额为本金或本金加该费用。以实际建单确认金额为准。</p>
+      <p>例如数字发按预设费率，¥1.00 本金的计算费用为 ¥0.06，最低费生效后为 ¥0.10。上游若收费，付款人付 ¥1.10，回调与查询的 <code>money</code> 仍为 ¥1.00。商户不要再把渠道费加进本金。</p>
+      <p>CatFK 以店铺保证金对应的最高可收本金为准。选填后台显示的上限，勿填保证金余额。本金可等于上限，不含手续费。超过时跳过该店铺，留空或填 0 由平台判断。数字发无需保证金。</p>
+      <p>单笔实付限额与每日累计实付限额均含手续费，0 表示网关不额外限制。按店铺配置和 UTC+8 建单日预占实付额度，待付及过期未关闭订单也计入。套餐则按确认付款的自然月计单，待付款先占名额 15 分钟。套餐到期或用量不足会阻止新单。</p>
+    </section>
     <section id="api" className="card stack">
-      <h2>02　下单与查询</h2>
+      <h2>04　下单接口</h2>
       <p>使用 UTF-8 和 <code>application/x-www-form-urlencoded</code>。JSON 成功返回 code=1，业务错误返回 code=-1。查询建议用 POST，避免密钥进入网址和日志。</p>
       <div className="table-wrap"><table><thead><tr><th>路径</th><th>方法</th><th>参数与结果</th></tr></thead>
         <tbody>
@@ -170,33 +229,101 @@ function Docs() {
           <tr><td>/api.php?act=orders</td><td>GET / POST</td><td>pid、key、page 从 1 开始，limit 默认 20，最多 50</td></tr>
           <tr><td>/api.php?act=query</td><td>GET / POST</td><td>pid、key，返回 pid、active、orders</td></tr>
         </tbody></table></div>
-      <p>下单填写 pid、type（wxpay 或 alipay）、out_trade_no、notify_url、name、money、sign、sign_type=MD5。可选 return_url、clientip、device、param。通知及返回地址须为已验证域名的 HTTPS 地址。固定模式会以应用配置覆盖请求地址。</p>
-      <p>商户订单号限 1–128 个 ASCII 字母、数字及字符 <code>_.:-</code>。同一 PID 和订单号重试时，金额、名称、方式、通知、跳转地址及附加参数须一致。</p>
-      <p>原生下单返回 code、msg、trade_no、payurl、qrcode、money、fee、pay_amount。缺少二维码时使用 payurl，付款前展示实付金额。网关不提供钱包、结算、提现、退款或上游关单。</p>
+      <p>接口路径相对于网关地址。请求体上限 32 KiB。字段名限 1–128 个 ASCII 字母、数字及 <code>_.:-</code>。值不得包含 NUL、回车或换行。不要重复提交同名参数。查询接口兼容查询串与表单各一份完全相同的值。</p>
+      <div className="table-wrap"><table><thead><tr><th>下单字段</th><th>要求</th><th>取值</th></tr></thead><tbody>
+        <tr><td>pid</td><td>必填</td><td>已启用应用的商户号，按字符串传递。</td></tr>
+        <tr><td>type</td><td>必填</td><td>应用已启用的 alipay 或 wxpay。</td></tr>
+        <tr><td>out_trade_no</td><td>必填</td><td>同一 PID 下唯一，字符与长度限制同字段名。</td></tr>
+        <tr><td>name</td><td>必填</td><td>商品名，非全空白，最多 256 个 UTF-8 字节。</td></tr>
+        <tr><td>money</td><td>必填</td><td>人民币本金字符串，正数，整数部分 1–9 位，可带 1–2 位小数。不要货币符号、千位分隔或科学计数法。</td></tr>
+        <tr><td>notify_url</td><td>条件必填</td><td>最终必须有有效通知地址。已配置默认值时可省略。</td></tr>
+        <tr><td>return_url</td><td>可选</td><td>支付后返回商户的 HTTPS 地址。</td></tr>
+        <tr><td>param</td><td>可选</td><td>透传字符串，最多 512 字节，不可含 &amp; 或 =，首尾不能有空白。</td></tr>
+        <tr><td>clientip / device</td><td>可选</td><td>兼容字段，非空时参与签名。无需传递时省略。</td></tr>
+        <tr><td>sign</td><td>必填</td><td>32 位小写十六进制签名，算法见下文。</td></tr>
+        <tr><td>sign_type</td><td>推荐</td><td>填写 MD5，省略或为空也按 MD5 校验。</td></tr>
+      </tbody></table></div>
+      <h3>如何处理响应</h3>
+      <p><code>/submit.php</code> 成功时返回 HTTP 303，浏览器跟随 Location 进入收银台。失败时也可能返回 HTTP 200 的 JSON。<code>/mapi.php</code> 成功时返回下面的字段。业务失败只返回 <code>code=-1</code> 和说明 <code>msg</code>，不要仅按 HTTP 状态判断。</p>
+      <ul>
+        <li><code>code</code> 为整数 1，<code>msg</code> 为 success，<code>trade_no</code> 为网关订单号。保存它与商户单号的对应关系。建单成功还未确认支付。</li>
+        <li><code>money</code> 本金、<code>fee</code> 渠道费、<code>pay_amount</code> 实付均为两位小数的元字符串。展示实际费用后再引导付款。</li>
+        <li><code>payurl</code> 为完整收银台地址，<code>qrcode</code> 为二维码内容字符串，可能为空。为空时打开 payurl。把链接和二维码当作敏感凭据，不写进公开日志。</li>
+      </ul>
+    </section>
+    <section id="query" className="stack">
+      <h2>05　查询接口</h2>
+      <p>在服务端向 <code>/api.php</code> 提交表单。通用参数为 <code>act</code>、<code>pid</code> 和应用密钥 <code>key</code>。这里直接校验密钥，无需 sign。避免自动跟随重定向、记录请求体或把查询链接交给浏览器。</p>
+      <pre><code>{`printf '%s' "$KEY" | curl --silent --show-error --request POST "$PUBLIC_URL/api.php" \\
+  --data-urlencode act=order --data-urlencode "pid=$PID" \\
+  --data-urlencode "out_trade_no=$OUT_TRADE_NO" \\
+  --data-urlencode key@-`}</code></pre>
+      <p><strong>order · 单笔查询。</strong>提供 <code>out_trade_no</code> 或 <code>trade_no</code>。两者都传时必须指向同一笔订单。创建中或待核实时返回业务错误。成功时 code、msg 与以下字段位于同一层。</p>
+      <div className="table-wrap"><table><thead><tr><th>返回字段</th><th>含义</th></tr></thead><tbody>
+        <tr><td>pid、trade_no、out_trade_no</td><td>字符串。分别为应用 PID、网关单号、商户单号。</td></tr>
+        <tr><td>name、type、param、money</td><td>商品名、支付方式、透传内容及本金。未传 param 时为空串。</td></tr>
+        <tr><td>status、trade_status</td><td>整数 1 与 TRADE_SUCCESS 表示已支付。其他情况为 0 与 WAIT_BUYER_PAY，包含过期未付。</td></tr>
+        <tr><td>addtime、endtime</td><td>创建与确认付款时间，UTC+8，格式 YYYY-MM-DD HH:mm:ss。未确认付款时 endtime 为空串。</td></tr>
+      </tbody></table></div>
+      <p><strong>orders · 商户列表。</strong>可选 <code>page</code> 从 1 开始，<code>limit</code> 为 1–50，默认或超范围时取 20。按创建时间和网关单号倒序返回 code、msg、data 数组和本页条数 count。各行含上表字段及 <code>state</code>（creating、pending、unknown、paid、expired），不含逐行 code 或 msg。</p>
+      <p><strong>query · 商户信息。</strong>无需附加参数。除 code、msg 外，返回 pid、整数 active（1 启用、0 停用）及历史订单总数 orders。active 不代表套餐额度或渠道可用。网关不提供余额、结算、提现、退款或上游关单接口。</p>
     </section>
     <section id="sign" className="card stack">
-      <h2>03　生成签名</h2>
+      <h2>06　签名与幂等</h2>
       <p>跳过 sign、sign_type 和空值，按字段名 ASCII 升序将未编码的 key=value 用 &amp; 连接，末尾直接追加 KEY。对 UTF-8 字节计算 MD5，取小写十六进制，最后再编码表单。</p>
-      <p>以下 Python 示例从服务端环境变量读取配置，只生成跳转地址。</p>
-      <pre><code>{sample}</code></pre>
+      <p>以下是排序后的示例。末尾紧接真实密钥，不加连接符或字段名。空格、中文、小数位数和 URL 按原始字符串参与计算。接收通知时先解码一次，拒绝重复键，再按同一规则验签。</p>
+      <pre><code>money=1.00&amp;name=接入验收&amp;notify_url=https://pay.example.com/notify&amp;out_trade_no=demo-001&amp;pid=123456789&amp;type=wxpay</code></pre>
+      <p>以 <code>(pid, out_trade_no)</code> 作为业务唯一键。先落库，再生成付款请求。仅待付且建单未满 15 分钟的订单可复用。重试要保持本金、方式、名称、最终通知和返回地址、附加参数一致。已结束订单应查单，创建中或结果不明时不要换号重下。</p>
+      <p>MD5 仅用于 V1 兼容。始终走 HTTPS，使用恒定时间比较签名。不要记录请求体、完整查询串和收银台路径。</p>
     </section>
     <section id="notify" className="card stack">
-      <h2>04　处理异步通知</h2>
+      <h2>07　回调与对账</h2>
       <p>支付确认后，网关以 GET 请求 notify_url，携带 pid、trade_no、out_trade_no、type、name、money、trade_status=TRADE_SUCCESS、可选 param 和签名。</p>
-      <p>先验签，再主动查单，比对商户、双方订单号、金额和支付状态。幂等完成业务后返回 HTTP 2xx 和纯文本 <code>success</code>。不要凭浏览器跳转发货。TokenRouter 以 COMPLETED 为入账依据。</p>
-      <p>通知不访问内网，不跟随重定向。失败将退避重试，间隔最长一小时，可能重复送达。可在<a href="/dashboard/webhooks">回调日志</a>核对结果。</p>
+      <p>签名字段为 <code>sign</code> 和 <code>sign_type=MD5</code>，不含实付或手续费。网关签名后将字段写入通知 URL，覆盖同名参数。原 URL 的其他参数不参与网关签名。建议使用无查询串的独立路径。付款后提供的返回链接也带签名，浏览器访问它不构成付款凭证。</p>
+      <ol>
+        <li>校验 PID、签名、交易状态并找到本地订单。按双方单号向固定网关主动查单。比对双方单号、PID、方式、本金、名称、附加参数和已付款状态。不要从通知参数读取网关地址或密钥。</li>
+        <li>在事务中完成唯一状态迁移和业务入账，或写入可靠的履约任务。对同一笔已核实的重复通知直接确认，不重复发货。若同一商户单号对应不同网关单号，停止自动履约并核查。</li>
+        <li>提交事务后返回 HTTP 2xx。响应体最多 1024 字节，去除首尾空白后必须恰好为小写纯文本 <code>success</code>。不要返回 JSON、HTML、引号或跳转。查单或落库失败时返回非 2xx，保留重试机会。</li>
+      </ol>
+      <p>通知只访问公网，不跟随重定向，单次超时 8 秒。失败后约从 10 秒开始指数退避，间隔最长一小时，自动尝试最多 12 次。可在<a href="/dashboard/webhooks">回调日志</a>按网关单号查看结果，修复后从<a href="/dashboard/orders">订单记录</a>重发已付通知。</p>
+      <p>网关依据上游交易号查单，核对建单确认额与冻结实付额。上游有返回金额时必须精确匹配。建单约 3 秒后开始核查，正常情况下前 5 分钟约每 5 秒，随后约每 15 秒。满 15 分钟收银台停止展示付款入口，后台仍约每 10 分钟核查迟到付款。网络错误、缺失凭证或排队会影响核查。</p>
     </section>
-    <section id="amount" className="card stack">
-      <h2>05　金额与异常订单</h2>
-      <p>数字发所有渠道的预设费率为 6%，每单最低 ¥0.10。CatFK 支付宝为 1.8%，微信 Native 和微信 JSPay 均为 2.8%，每单最低 ¥0.00。</p>
-      <p>新店铺自动采用平台费率。旧店铺的费率或每单最低费用与预设不同时，默认保留原值。勾选“恢复平台费率”或切换支付渠道，保存后采用对应的平台预设。</p>
-      <p>本金为正数人民币，最多两位小数，须为商品单价的整数倍。费用按整单向上取整到分，并与每单最低费用取较大值。例如数字发按预设费率收取 ¥10.00 本金时，手续费为 ¥0.60，上游只接受 ¥10.00 或 ¥10.60。以建单实付额为准，回调与查单仍返回本金。</p>
-      <p>CatFK 根据店铺保证金确定单笔本金上限。可在店铺配置中填写 CatFK 后台显示的最高可收本金，请勿直接填写保证金金额。单笔本金可等于上限，手续费不计入。留空或填 0 由平台判定。数字发无需保证金。</p>
-      <p>单笔实付限额和每日累计实付限额均包含手续费。填 0 表示网关不额外限制，平台规则仍然适用。</p>
-      <p>按 UTC+8 建单日预占实付额度，包含待付与过期未关闭订单。收银台 15 分钟后停止展示支付入口，后台仍每 10 分钟核查迟到付款。</p>
-      <p>待核实订单请勿换号重下。缺少上游交易号或可信建单金额时，请在店铺核对并人工对账，切勿伪造通知。</p>
+    <section id="example" className="stack">
+      <h2>08　运行签名与回调示例</h2>
+      <p>示例仅用 Python 标准库。下载到可写的独立目录，通过服务端环境注入 <code>PUBLIC_URL</code>、<code>PID</code>、<code>KEY</code>、<code>NOTIFY_URL</code>。网关地址取本页顶部的值。通知地址使用已验证的 HTTPS 主机和 <code>/notify</code> 路径，不加查询参数。若启用固定地址，确保配置与此一致。</p>
+      <p>可选 <code>RETURN_URL</code>、<code>METHOD</code>（默认 wxpay）和 <code>MONEY</code>（默认 1.00）。选择真实有效的商品金额，示例要求两位小数。把公网 HTTPS 的 /notify 反代到本机 127.0.0.1:8090/notify，保留查询参数且不要添加重定向或交互验证。</p>
+      <pre><code>python3 merchant.py serve</code></pre>
+      <p>另开终端，使用相同工作目录和环境变量执行下一条命令。每次都会向本地 <code>merchant.sqlite</code> 写入新单并输出签名链接。打开链接会真实建单，实际支付会产生扣款。请勿将地址交给第三方或重复执行来重试同一订单。</p>
+      <pre><code>python3 merchant.py create</code></pre>
+      <p>回调示例把已核对的交易和唯一履约任务写入同一事务。它不执行实际发货。上线前接入自己的订单库和幂等任务消费者，并使用生产级 HTTP 服务替代本地示例服务器。</p>
+      <Example />
     </section>
-  </article>
+    <section id="checklist" className="stack">
+      <h2>09　上线验收</h2>
+      <ol>
+        <li>使用独立应用和获准测试的店铺，核对域名、公网证书、商品原价、支付方式、优先级、库存和可用额度。逐个测试实际启用的渠道。</li>
+        <li>发起符合单价和起购量的小额订单。核对收款方、本金、手续费和实付。付款前用同一商户单号和相同字段重试，确认仍为同一网关订单。</li>
+        <li>付款后调用 <code>act=order</code>，确认 status 为 1、双方单号和本金一致。在控制台检查回调成功，业务系统仅履约一次。示例可用下方命令检查任务。</li>
+        <li>对同一笔已付订单手动重发通知，确认没有新增履约任务。单独测试未付款、超时、错误签名和暂时不可用的回调，确认没有误发货，恢复后能对账。</li>
+        <li>上线前关闭敏感日志，限制密钥及数据库访问，建立待核实和迟到付款处理流程。切流后保留旧实例的历史订单查询和回调能力。</li>
+      </ol>
+      <pre><code>{`python3 -c 'import sqlite3; print(sqlite3.connect("merchant.sqlite").execute("SELECT ref, trade FROM deliveries").fetchall())'`}</code></pre>
+    </section>
+    <section id="troubleshooting" className="stack">
+      <h2>10　常见故障</h2>
+      <h3>验证码未收到或验证失败</h3>
+      <p>检查邮箱拼写、垃圾邮件及最新一封邮件。注册、邮箱验证和登录分别完成 Cap，挑战和一次性凭据各有效 5 分钟。遇到频率限制请稍后重试，避免连续申请覆盖旧码。</p>
+      <h3>TXT 一直未通过或地址未授权</h3>
+      <p>检查 DNS 是否重复拼接主域名、记录值是否完整。核对实际生效的通知及返回主机，包括固定模式覆盖项。使用标准 HTTPS 地址，不显式写 :443。</p>
+      <h3>商户认证失败或签名错误</h3>
+      <p>核对 PID 与当前 KEY 是否配对、应用是否启用。先排序再编码，排除空值，不要把 1.0 改成 1.00 后沿用原签名。检查加号、空格、中文及 URL 是否被重复编码。查询用 key，下单用 sign。</p>
+      <h3>无法建单、金额不符或二维码为空</h3>
+      <p>检查应用绑定、渠道开通、单价倍数、库存、CatFK 本金上限、实付限额及当月用量。商品和单价通常缓存一分钟，刷新失败可能沿用上次数据，批量报价仍实时核验。先探测店铺，确认无重复加费。已成功建单但无二维码时打开 payurl。</p>
+      <h3>订单待核实、过期后扣款或已付未到账</h3>
+      <p>不要换号重下或再次付款。在订单记录按完整商户单号或网关单号查询，符合条件时主动查单。缺少上游交易号或可信建单金额时需核对店铺流水并人工对账。已付但业务未完成时，检查日志中的网络错误、HTTP 状态、商户实际响应和验签密钥，修复后重发。切勿伪造通知。</p>
+      <p>仍无法定位时，请将发生时间、网关单号和脱敏错误信息发至 <SupportEmail />。不要发送 KEY、Token、支付链接、二维码或验证码。</p>
+    </section>
+  </Reader>
 }
 
 export default function Public() {
@@ -208,8 +335,10 @@ export default function Public() {
       <a href="/docs">文档</a>
       <a className="btn" href={path === '/login' ? '/register' : '/login'}>{path === '/login' ? '注册' : '登录'}</a>
     </nav></header>
-    <main>{!path ? <Home /> : path === '/docs' ? <Docs /> : titles[path] ? <div className="auth-layout"><CharacterMoon /><Auth /></div>
+    <main>{!path ? <Home /> : path === '/docs' ? <Docs />
+      : path === '/terms' || path === '/privacy' ? <Legal privacy={path === '/privacy'} />
+      : titles[path] ? <div className="auth-layout"><CharacterMoon /><Auth /></div>
       : <div className="sp-center">页面不存在<a href="/">返回首页</a></div>}</main>
-    <footer className="sp-between muted"><span>SelenPay Cloud</span><a href="/dashboard">控制台 <ArrowRight /></a></footer>
+    <SiteFooter />
   </div>
 }
