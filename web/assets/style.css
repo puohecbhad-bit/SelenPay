@@ -1,0 +1,310 @@
+:root {
+  color-scheme: dark;
+  --line: #252525;
+  --dim: #999;
+  --side: clamp(188px, 16vw, 246px);
+  background: #000;
+  color: #ededed;
+  font: 14px/1.55 system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+* { box-sizing: border-box }
+[hidden], p:empty, code:empty { display: none !important }
+body, h1, h2, p, dl, dd { margin: 0 }
+body { background: #000; overflow-wrap: anywhere }
+h1 { font-size: 28px; letter-spacing: -.04em }
+h2 { font-size: 17px; font-weight: 600 }
+p, dt, small, #summary > span, #updated, #count { color: var(--dim); font-size: 13px }
+svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; flex: none }
+selen-moon { display: block; aspect-ratio: 1; pointer-events: none; overflow: hidden }
+button, input, select, textarea, .primary {
+  min-width: 0;
+  color: inherit;
+  background: #090909;
+  border: 1px solid #303030;
+  border-radius: 6px;
+  padding: 7px 10px;
+  font: inherit;
+}
+button, .primary, .row, .actions, .brand, .crumb, .check, .toolbar, .search {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+button, .primary {
+  cursor: pointer;
+  justify-content: center;
+  white-space: nowrap;
+  font-size: 13px;
+  text-decoration: none;
+  padding: 6px 11px;
+  font-weight: 500;
+}
+button:hover:enabled { background: #202020; color: white }
+button:disabled { color: #777; cursor: not-allowed }
+button[aria-busy] { cursor: progress; position: relative }
+button[aria-busy]:not(#refresh)::after {
+  content: "";
+  position: absolute;
+  inset: auto 10% 1px;
+  height: 2px;
+  border-radius: 2px;
+  background: currentColor;
+}
+.primary { background: #eee; color: #090909; border-color: transparent }
+.primary:hover, button.primary:hover:enabled { background: white; color: #000 }
+:focus-visible { outline: 2px solid #bbb; outline-offset: 2px }
+input, textarea { width: 100%; accent-color: white }
+input::placeholder, textarea::placeholder { color: #858585 }
+textarea { resize: vertical }
+label { display: grid; gap: 6px; font-size: 13px; min-width: 0 }
+.check input { width: 16px; height: 16px; margin: 0 }
+.row { justify-content: space-between }
+.brand { font-size: 16px; font-weight: 650; color: white }
+.brand::before {
+  content: "";
+  width: 21px;
+  height: 21px;
+  border-radius: 50%;
+  background: repeating-linear-gradient(135deg, white 0 2px, transparent 2px 4px);
+}
+.brand small { font-size: 10px; letter-spacing: .12em }
+.crumb { color: #aaa; font-size: 13px }
+.crumb span { color: #575757; margin: 0 3px }
+.crumb strong { font-weight: 500; color: #eee }
+.center {
+  min-height: calc(100svh - 54px);
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+.access { display: flex; align-items: center; gap: clamp(44px, 8vw, 130px) }
+.access selen-moon { width: clamp(350px, 37vw, 440px) }
+#access { width: min(340px, 100%) }
+#access .brand { margin-bottom: 30px }
+#access h1 { margin-bottom: 6px }
+#access label { margin: 28px 0 14px }
+#access input, #access button, .receipt button, .receipt a { width: 100%; padding: 11px 14px; font-size: 14px }
+.hint { font-size: 12px; margin-top: 16px }
+footer { text-align: center; padding: 16px; font-size: 12px }
+footer a { color: #888; text-decoration: none }
+footer a:hover { color: white; text-decoration: underline }
+#dashboard, #dashboard:not([hidden]) ~ footer { margin-left: var(--side) }
+#dashboard { min-height: calc(100svh - 54px) }
+aside {
+  position: fixed;
+  inset: 0 auto 0 0;
+  width: var(--side);
+  background: #090909;
+  border-right: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  padding: 16px 11px;
+  overflow: auto;
+}
+aside .brand { padding: 0 10px }
+.caption { font-size: 12px; color: #858585; margin: 36px 10px 8px }
+aside button, #refresh, td button, #verify {
+  border: 0;
+  background: transparent;
+  color: #b3b3b3;
+}
+aside button { width: 100%; justify-content: flex-start; padding: 9px 11px; font-size: 14px; gap: 12px }
+nav { display: grid; gap: 3px }
+nav [aria-pressed=true] { background: #222; color: white }
+#logout { margin-top: auto }
+.topbar { padding: 10px 24px; border-bottom: 1px solid #191919 }
+#updated { font-size: 12px }
+.workspace { max-width: 1540px; margin: auto; padding: 0 clamp(24px, 4vw, 80px) 30px }
+.overview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 174px;
+  align-items: center;
+  gap: 24px;
+  padding: 26px 0;
+  margin-bottom: 34px;
+  border-bottom: 1px solid var(--line);
+}
+.overview .actions { align-self: end; gap: 14px }
+.overview selen-moon { grid-column: 2; grid-row: 1 / 3; width: 100% }
+#stats { display: grid; grid-template-columns: 1.6fr 1.3fr repeat(4, 1fr); gap: 12px; align-self: start }
+#stats span { color: var(--dim); font-size: 12px }
+#stats strong { display: block; font-size: clamp(19px, 1.7vw, 28px); font-weight: 550; letter-spacing: -.035em; margin-top: 4px }
+#message, [role=alert] { color: #eee; border-left: 2px solid #888; padding: 6px 12px; margin: 12px 0 }
+.toolbar { margin-bottom: 14px }
+.toolbar .actions { margin-right: auto }
+#count { font-size: 12px; background: #181818; border-radius: 5px; padding: 1px 6px }
+.search { position: relative; width: min(270px, 42%); min-width: 0 }
+.search svg { position: absolute; left: 10px; color: #999; pointer-events: none }
+#search, #filter { font-size: 13px; height: 34px; padding-block: 4px }
+#search { padding-left: 34px }
+table { border-collapse: collapse; table-layout: fixed; width: 100%; text-align: left; font-size: 13px }
+th, td { padding: 10px 12px; border-bottom: 1px solid var(--line) }
+th { padding-block: 7px; font-size: 12px; font-weight: 500; color: #aaa; border-top: 1px solid var(--line); background: #090909 }
+th + th { border-left: 1px solid var(--line) }
+th:last-child { width: 128px }
+.orders th:nth-last-child(2), .shops th:nth-last-child(2) { width: 98px }
+.orders th:first-child { width: 23% }
+tbody tr:hover { background: #0e0e0e }
+.pair { min-width: 0 }
+.pair > span:not(.tag) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.sub { font-size: 12px; color: var(--dim); margin-top: 2px }
+.orders td:first-child, .orders td:nth-child(2) { font-family: ui-monospace, monospace }
+td .actions { gap: 1px }
+td button { font-size: 12px; padding: 5px 6px }
+.tag, .badge, .pair[data-state] > span:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: 5px;
+  padding: 1px 6px;
+  font: 12px/1.55 system-ui, sans-serif;
+  color: #ccc;
+  background: #202020;
+  white-space: nowrap;
+}
+.tag { background: transparent; border: 1px solid #393939; color: #aaa; font-size: 11px }
+.pair .tag { float: left; margin-right: 6px }
+.badge::before, .pair[data-state] > span:first-child::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  border: 1px solid currentColor;
+}
+.active::before, .pair[data-state=paid] > span:first-child::before { background: white }
+.pair:is([data-state=failed], [data-state=expired]) > span:first-child { color: #999; background: #141414 }
+.empty { text-align: center; padding: 65px 0; border-top: 1px solid var(--line) }
+dialog { width: min(490px, 94%); padding: 24px; border: 1px solid #333; border-radius: 12px; background: #0d0d0d; color: inherit }
+dialog::backdrop { background: #000c }
+fieldset { padding: 0; margin: 0; border: none; min-width: 0 }
+#record, fieldset, .grid { display: grid; gap: 15px }
+.grid { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+#record > .actions { justify-content: flex-end }
+#details { white-space: pre-line; margin: 16px 0; line-height: 2; color: #ccc }
+code { display: block; user-select: all; padding: 14px; background: #000; margin-bottom: 18px }
+#dismiss { width: 100% }
+.receipt { width: min(410px, 100%); text-align: center; min-width: 0 }
+.receipt header { border-bottom: 1px solid var(--line); margin-bottom: 18px; padding-bottom: 10px }
+.receipt selen-moon { width: 92px }
+.receipt h1 { font-size: 19px }
+#note { margin: 4px 0 16px }
+#amount { display: block; font-size: clamp(34px, 7vw, 46px); line-height: 1.3; letter-spacing: -.04em }
+dl { display: grid; grid-template-columns: auto 1fr; gap: 7px 16px; text-align: left; padding: 16px 0; margin: 16px 0; border-block: 1px solid var(--line) }
+dd { text-align: right; font-size: 13px }
+#qr { display: block; margin: 0 auto 8px; border: 10px solid white; border-radius: 8px; background: white; image-rendering: pixelated }
+#timer { margin: 10px 0 16px; color: #ddd }
+#verify { margin-top: 6px }
+@keyframes progress {
+  0% { transform: translateX(-32%) scaleX(.3) }
+  50% { transform: scaleX(.6) }
+  100% { transform: translateX(32%) scaleX(.3) }
+}
+@keyframes reveal {
+  from { opacity: .25; transform: translateY(6px) }
+  to { opacity: 1; transform: translateY(0) }
+}
+@keyframes feedback {
+  from { opacity: .2; transform: translateX(-5px) }
+  to { opacity: 1; transform: translateX(0) }
+}
+@media (prefers-reduced-motion: no-preference) {
+  button[aria-busy]:not(#refresh)::after { animation: progress .75s ease-in-out infinite alternate }
+  #dashboard .workspace, #stats > div { animation: reveal 230ms ease-out backwards }
+  #stats > div:nth-child(2) { animation-delay: 25ms }
+  #stats > div:nth-child(3) { animation-delay: 50ms }
+  #stats > div:nth-child(4) { animation-delay: 75ms }
+  #stats > div:nth-child(5) { animation-delay: 100ms }
+  #stats > div:nth-child(6) { animation-delay: 125ms }
+  #message:not(:empty), [role=alert]:not(:empty) { animation: feedback 190ms ease-out }
+  nav { isolation: isolate; position: relative }
+  nav [aria-pressed=true] { background: transparent }
+  nav::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    background: #222;
+    border-radius: 6px;
+    width: 100%;
+    height: calc((100% - 6px) / 3);
+    transition: transform 225ms cubic-bezier(.2,.8,.25,1);
+  }
+  nav:has([data-view=merchants][aria-pressed=true]) { --slide: calc(100% + 3px) }
+  nav:has([data-view=shops][aria-pressed=true]) { --slide: calc(200% + 6px) }
+  nav::before { transform: translateY(var(--slide, 0px)) }
+  @media (max-width: 960px) {
+    nav::before { width: calc((100% - 6px) / 3); height: 100%; transform: translateX(var(--slide, 0px)) }
+  }
+
+  button, a, input, select, textarea, #count, .search svg, tbody tr {
+    transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease, transform 140ms ease;
+  }
+  button:enabled:active, a.primary:active { transform: scale(.97); transition-duration: 70ms }
+  nav button svg { transition: transform 180ms ease-out }
+  nav [aria-pressed=true] svg { transform: scale(1.1) }
+  :is(input, textarea, select):focus, #filter:has(option:checked:not([value=""])) { border-color: #777 }
+  .search:focus-within svg { color: white; transform: scale(1.08) }
+  .toolbar:focus-within #count { background-color: #303030; color: white }
+  #access, .receipt, #summary, #payment, #go, #list > * {
+    transition: opacity 170ms ease-out, transform 170ms ease-out;
+  }
+  @starting-style {
+    #access, .receipt, #summary, #payment, #go, .toolbar:not(:has(#search:focus)) + #list > * {
+      opacity: .55;
+      transform: translateY(4px);
+    }
+  }
+  dialog, dialog::backdrop {
+    transition: opacity 150ms ease, transform 150ms ease-out, display 150ms allow-discrete, overlay 150ms allow-discrete;
+  }
+  dialog:not([open]), dialog:not([open])::backdrop { opacity: 0 }
+  dialog:not([open]) { transform: translateY(5px) scale(.99) }
+  @starting-style {
+    dialog[open], dialog[open]::backdrop { opacity: 0 }
+    dialog[open] { transform: translateY(5px) scale(.99) }
+  }
+}
+@media (max-width: 1180px) {
+  #stats { grid-template-columns: repeat(3, 1fr) }
+  .overview { gap: 14px; padding: 20px 0 }
+  .workspace { padding-inline: 22px }
+  th, td { padding-inline: 8px }
+}
+@media (max-width: 960px) {
+  :root { --side: 0px }
+  aside { position: sticky; top: 0; width: 100%; flex-direction: row; align-items: center; justify-content: space-between; padding: 8px; border: none; border-bottom: 1px solid var(--line); z-index: 1 }
+  aside nav { display: grid; grid-template-columns: repeat(3, 1fr) }
+  aside button { width: auto; gap: 6px }
+  #logout { margin: 0 }
+  .caption { display: none }
+}
+@media (max-width: 760px) {
+  .center { padding: 16px }
+  .access { flex-direction: column; gap: 16px; width: 100% }
+  .access selen-moon { width: min(65vw, 30svh, 280px) }
+  #access .brand { margin-bottom: 16px }
+  aside .brand, #updated { display: none }
+  aside button { font-size: 13px; padding: 9px 6px }
+  .workspace { padding-inline: 15px }
+  .topbar { padding: 8px 14px }
+  h1 { font-size: 23px }
+  .overview { grid-template-columns: minmax(0, 1fr) 100px; gap: 8px; padding: 0 0 18px; margin-bottom: 22px }
+  .overview .actions { align-self: center; flex-wrap: wrap; gap: 6px }
+  .overview selen-moon { grid-row: 1 }
+  #stats { grid-column: 1 / -1 }
+  .toolbar { flex-wrap: wrap }
+  .toolbar .actions { width: 100% }
+  .search { flex: 1 }
+  table, tbody, tr { display: block }
+  thead { display: none }
+  tr { border-top: 1px solid var(--line); padding: 10px 0 }
+  td { display: flex; justify-content: space-between; text-align: right; gap: 14px; padding: 4px 0; border: none }
+  td::before { content: attr(data-label); color: var(--dim); flex-shrink: 0; font: 12px/1.7 system-ui, sans-serif }
+  .pair > span:not(.tag) { white-space: normal }
+  .pair .tag { float: none; margin: 0 0 3px }
+  input, textarea, select { font-size: 16px }
+}
+@media (max-width: 400px) {
+  aside svg { display: none }
+  .receipt selen-moon { width: 72px }
+}

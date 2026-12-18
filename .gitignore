@@ -1,0 +1,6 @@
+/selenpay
+/data/
+*.db*
+.env
+.env.*
+!.env.example

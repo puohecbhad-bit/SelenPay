@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>收银台 · SelenPay</title>
+  <link rel="icon" href="/assets/moon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/assets/style.css">
+  <script type="module" src="/assets/moon.js"></script>
+  <script type="module" src="/assets/cashier.js"></script>
+</head>
+<body>
+  <main class="center">
+    <section class="panel receipt">
+      <header class="row">
+        <div class="crumb"><div class="brand">SelenPay</div><span>/</span>收银台</div>
+        <selen-moon aria-hidden="true"></selen-moon>
+      </header>
+      <div class="content">
+        <h1 id="status" role="status">正在获取订单…</h1>
+        <p id="note"></p>
+        <div id="summary" hidden>
+          <span>实付金额（元）</span>
+          <strong id="amount"></strong>
+          <dl>
+            <dt>商品</dt><dd id="product"></dd>
+            <dt>订单金额</dt><dd id="money"></dd>
+            <dt>手续费</dt><dd id="fee"></dd>
+            <dt>支付方式</dt><dd id="method"></dd>
+            <dt>商户订单号</dt><dd id="out"></dd>
+            <dt>网关订单号</dt><dd id="trade"></dd>
+          </dl>
+        </div>
+        <div id="payment" hidden>
+          <div id="scan" hidden>
+            <img width="190" height="190" id="qr" alt="付款二维码">
+            <p id="instructions"></p>
+          </div>
+          <p id="timer"></p>
+        </div>
+        <a class="primary" id="go" rel="noreferrer noopener" hidden></a>
+        <p role="alert" id="error"></p>
+        <button id="verify">刷新支付状态</button>
+      </div>
+    </section>
+  </main>
+  <footer><a href="/selenpay.zip" download>SelenPay 源码与许可</a></footer>
+</body>
+</html>

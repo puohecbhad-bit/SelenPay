@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>网关管理 · SelenPay</title>
+  <link rel="icon" href="/assets/moon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/assets/style.css">
+  <script type="module" src="/assets/moon.js"></script>
+  <script type="module" src="/assets/admin.js"></script>
+</head>
+<body>
+  <main class="center" id="login" hidden>
+    <section class="panel access">
+      <selen-moon aria-hidden="true"></selen-moon>
+      <form id="access" autocomplete="off">
+        <div class="brand">SelenPay</div>
+        <h1>管理员登录</h1>
+        <p>使用管理员令牌访问订单、商户和店铺。</p>
+        <label>管理员令牌<input type="password" id="adminToken" required placeholder="请输入令牌" autocomplete="off"></label>
+        <p role="alert" id="loginError"></p>
+        <button class="primary">进入工作区　→</button>
+        <p class="hint">登录后 8 小时内可刷新页面，使用完毕请退出。</p>
+      </form>
+    </section>
+  </main>
+  <main id="dashboard" hidden>
+    <aside>
+      <div class="brand">SelenPay</div>
+      <div class="caption">工作区</div>
+      <nav aria-label="管理模块">
+        <button data-view="orders" aria-pressed="true">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v18l-3.5-2-3.5 2-3.5-2L5 21zM9 8h6m-6 5h4"/></svg>最近订单
+        </button>
+        <button data-view="merchants">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="4"/><path d="M2 20a7 7 0 0 1 14 0M16 4a4 4 0 0 1 0 8m2 2q4 2 4 6"/></svg>商户管理
+        </button>
+        <button data-view="shops">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12v9h16v-9M2 9l3-6h14l3 6a3.35 3.35 0 0 1-6.67 0 3.35 3.35 0 0 1-6.66 0A3.35 3.35 0 0 1 2 9ZM9 21v-6h6v6"/></svg>店铺管理
+        </button>
+      </nav>
+      <button id="logout"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4H4v16h7m-1-8h12m-5-5 5 5-5 5"/></svg>退出</button>
+    </aside>
+    <header class="row topbar">
+      <div class="crumb">支付网关 <span>/</span> <strong id="current"></strong></div>
+      <div class="actions"><span id="updated"></span><button id="refresh">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 4v6h-6m6 0a9 9 0 1 0-1 7"/></svg>刷新数据
+      </button></div>
+    </header>
+    <div class="workspace">
+      <section class="overview">
+        <div class="actions"><h1>今日概览</h1><span id="demo" class="tag" hidden>含演示数据</span></div>
+        <div id="stats"></div>
+        <selen-moon aria-hidden="true"></selen-moon>
+      </section>
+      <p id="message" role="status"></p>
+      <section>
+        <div class="toolbar">
+          <div class="actions"><h2 id="sectionName"></h2><span id="count"></span></div>
+          <label class="search">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+            <input id="search" type="search" aria-label="搜索列表">
+          </label>
+          <select aria-label="订单状态" id="filter"><option value="">全部状态</option></select>
+          <button class="primary" id="add" hidden></button>
+        </div>
+        <div id="list"></div>
+      </section>
+    </div>
+  </main>
+  <dialog id="editor" aria-labelledby="title">
+    <form id="record" autocomplete="off">
+      <h2 id="title"></h2>
+      <label>名称<input name="name" required pattern=".*\S.*"></label>
+      <label class="check"><input type="checkbox" name="enabled" checked>启用</label>
+      <fieldset id="merchant">
+        <label>回调域名<textarea name="domains" required rows="3" placeholder="每行一个，如 pay.example.com:8443"></textarea></label>
+        <div class="actions">
+          <label class="check"><input type="checkbox" name="methods" value="wxpay">微信支付</label>
+          <label class="check"><input type="checkbox" name="methods" value="alipay">支付宝</label>
+        </div>
+        <label id="rotateLabel" class="check"><input type="checkbox" name="rotate">重置商户密钥（原密钥将失效）</label>
+      </fieldset>
+      <fieldset id="shop">
+        <label>API 地址（HTTPS）<input name="base" required type="url" pattern="https://.+" placeholder="https://www.shuzifa.com/shopApi"></label>
+        <label>店铺令牌<input name="token" type="password" autocomplete="new-password"></label>
+        <label>商品 ID<input name="goods" required></label>
+        <div class="grid">
+          <label>支付渠道<select name="channel">
+            <option value="4">微信 Native · 4</option>
+            <option value="5">微信 JSAPI · 5</option>
+            <option value="1">支付宝 · 1</option>
+          </select></label>
+          <label>优先级<input name="priority" type="number" required value="0"></label>
+          <label>费率（%）<input name="rate" inputmode="decimal" required value="6"></label>
+          <label>最低手续费（元）<input name="minimum" inputmode="decimal" required value="0.10"></label>
+          <label>单笔限额（元）<input name="single" inputmode="decimal" required value="0"></label>
+          <label>每日限额（元）<input name="daily" inputmode="decimal" required value="0"></label>
+        </div>
+      </fieldset>
+      <p role="alert" id="formError"></p>
+      <div class="actions"><button type="button" id="cancel">取消</button><button class="primary">保存</button></div>
+    </form>
+  </dialog>
+  <dialog id="result" aria-labelledby="resultTitle">
+    <h2 id="resultTitle"></h2>
+    <p id="details"></p>
+    <code id="secret"></code>
+    <button class="primary" id="dismiss">关闭</button>
+  </dialog>
+  <footer><a href="/selenpay.zip" download>SelenPay 源码与许可</a></footer>
+</body>
+</html>
