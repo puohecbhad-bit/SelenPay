@@ -84,3 +84,77 @@ func TestCloudResourceLifecycle(t *testing.T) {
 	require.NotEqual(t, app["key"], rotated["key"])
 	require.False(t, g.saveResource(t.Context(), "a", "merchants", m.PID, encode(old), old))
 }
+
+func TestCloudShopPlatforms(t *testing.T) {
+	f := setup(t)
+	db := f.g.db
+	_, err := db.Exec("INSERT INTO cloud_users(id,email,password,plan,expires) VALUES('a','a@example.org','x','pro',4102444800)")
+	require.NoError(t, err)
+	save := func(s Shop, status int) string {
+		t.Helper()
+		r := httptest.NewRequest("POST", "/cloud/shop", strings.NewReader(encode(s)))
+		w := httptest.NewRecorder()
+		f.g.cloudResources(w, r, cloudAccount{ID: "a"})
+		require.Equal(t, status, w.Code, w.Body.String())
+		var item Shop
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &item))
+		return item.ID
+	}
+	s := f.shop
+	s.ID = ""
+	s.Name = "CatFK"
+	s.Base = catFKBase
+	s.Channel = "5"
+	for _, bad := range []string{"http://catfk.com/shopApi", "https://catfk.com.invalid/shopApi", "https://catfk.com/shopApi?target=x", "https://catfk.com@other.invalid/shopApi"} {
+		invalid := s
+		invalid.Base = bad
+		save(invalid, 400)
+	}
+	s.ID = save(s, 200)
+	require.NotEmpty(t, s.ID)
+	require.True(t, s.allows(9999))
+	require.Greater(t, s.ceiling(9999), int64(10000))
+	require.False(t, s.allows(10000))
+	require.Equal(t, "wxpay", s.method())
+	s.Token = ""
+	s.Base = cloudShopBase
+	save(s, 400)
+	s.Base = catFKBase
+	save(s, 200)
+	stored, err := readConfig[Shop](db, "shops", s.ID)
+	require.NoError(t, err)
+	require.Equal(t, catFKBase, stored.Base)
+	plain, err := f.g.openSecret(stored.Token)
+	require.NoError(t, err)
+	require.Equal(t, f.shop.Token, plain)
+	s.ID = ""
+	s.Base = cloudShopBase
+	s.Token = secret(16)
+	s.Name = "Shuzifa"
+	s.ID = save(s, 200)
+	require.True(t, s.allows(10000))
+	require.NotEqual(t, s.ID, stored.ID)
+}
+func TestCatFKPrincipalRouting(t *testing.T) {
+	f := setup(t)
+	cat := f.shop
+	cat.ID = "cat"
+	cat.Base = catFKBase
+	cat.Priority = -1
+	cat.Daily = "0"
+	require.True(t, storeConfig(f.g.db, "shops", cat.ID, cat, ""))
+	_, err := f.g.db.Exec("DELETE FROM shops WHERE id=$1", f.shop.ID)
+	require.NoError(t, err)
+	o := Order{Summary: Summary{PID: f.merchant.PID, Money: "100.00", Type: "wxpay", Out: "boundary", Trade: "test"}}
+	_, err = f.g.create(t.Context(), o)
+	require.ErrorIs(t, err, errCatFKLimit)
+	// The independent mock shop accepts the request when bound as fallback.
+	f.shop.Daily = "0"
+	require.True(t, storeConfig(f.g.db, "shops", f.shop.ID, f.shop, ""))
+	_, err = f.g.create(t.Context(), o)
+	require.ErrorIs(t, err, errUnknown) // fixture intentionally quotes a mismatched final total
+	require.EqualValues(t, 1, f.calls.Load())
+	got, err := f.g.order("trade=$1", o.Trade)
+	require.NoError(t, err)
+	require.Equal(t, "fixture", got.Shop)
+}

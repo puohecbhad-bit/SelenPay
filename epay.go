@@ -114,7 +114,7 @@ func (g *Gateway) epay(w http.ResponseWriter, r *http.Request) {
 	o := Order{app: &m, appSnapshot: snapshot, Summary: Summary{PID: m.PID, Out: p["out_trade_no"], Trade: now.UTC().Format("20060102150405") + secret(8), Money: amount(n), Type: p["type"], Name: p["name"], Created: now.Unix(), Notify: "waiting"}, Token: secret(24), NotifyURL: p["notify_url"], ReturnURL: p["return_url"], Param: p["param"]}
 	o, err = g.create(r.Context(), o)
 	if err != nil {
-		if errors.Is(err, errUnknown) {
+		if errors.Is(err, errUnknown) || errors.Is(err, errCatFKLimit) {
 			reject(w, err.Error())
 		} else {
 			reject(w, "无法建单，请检查订单号、商品数量、店铺和限额")

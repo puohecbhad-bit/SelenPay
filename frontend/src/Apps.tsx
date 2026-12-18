@@ -4,11 +4,14 @@ import { api, type App, type PageProps, type Shop } from './api'
 import { CopyValue } from './ui'
 import './apps.css'
 
-const base = 'https://www.shuzifa.com/shopApi'
+const shuzifa = 'https://www.shuzifa.com/shopApi'
+const catfk = 'https://catfk.com/shopApi'
+const platforms = new Map([[shuzifa, '数字发'], [catfk, 'CatFK']])
+const platformName = (base: string) => platforms.get(base) ?? base
 const channels: Record<string, string> = { '1': '支付宝 PC', '4': '微信 Native', '5': '微信 JSPay' }
 const methods: Record<string, string> = { wxpay: '微信支付', alipay: '支付宝' }
 const blankShop: Shop = {
-  id: '', base, name: '', goods: '', channel: '1', priority: 1, enabled: true,
+  id: '', base: shuzifa, name: '', goods: '', channel: '1', priority: 1, enabled: true,
   rate: '0', minimum: '0', single: '0', daily: '0',
 }
 const blankApp: App = {
@@ -21,10 +24,19 @@ const fees = [
 ] as const
 
 function ShopFields({ shop }: { shop: Shop }) {
+  const [base, setBase] = useState(shop.base)
   return <>
-    <label>店铺 API 地址<input readOnly value={base} /></label>
-    <label>数字发登录码
-      <input type="password" name="token" required={!shop.id} autoComplete="new-password"
+    <label>店铺平台
+      {shop.id ? <input readOnly value={platformName(shop.base)} /> :
+        <select name="base" value={base} onChange={event => setBase(event.target.value)}>
+          {Array.from(platforms, ([url, name]) => <option key={url} value={url}>{name}</option>)}
+        </select>}
+      <small>{base}</small>
+      <small>{shop.id ? '已有店铺不能更换平台。如需切换，请新建店铺。' : '切换平台会清空已填写的登录码。'}</small>
+      {base === catfk && <small>CatFK 单笔本金须低于 ¥100，手续费不计入此限制。</small>}
+    </label>
+    <label>{platformName(base)}登录码
+      <input key={base} type="password" name="token" required={!shop.id} autoComplete="new-password"
         placeholder={shop.id ? '留空保留原登录码' : '输入完整登录码'} />
     </label>
     <div className="grid">
@@ -103,7 +115,7 @@ function AppFields({ app, shops }: { app: App; shops: Shop[] }) {
     <fieldset><legend>绑定店铺</legend><div className="row">
       {shops.map(shop => <label key={shop.id}>
         <input type="checkbox" name="shops" value={shop.id} defaultChecked={app.shops.includes(shop.id)} />
-        {shop.name} · {channels[shop.channel]}{!shop.enabled && '（已停用）'}
+        {shop.name} · {platformName(shop.base)} · {channels[shop.channel]}{!shop.enabled && '（已停用）'}
       </label>)}
     </div></fieldset>
     <Domains initial={app.domains} />
@@ -155,6 +167,8 @@ function Editor({ item, shops, close, refresh }: {
         if (result.key) setCredentials(result)
         else close()
       } else {
+        const base = item.id ? item.base : read('base')
+        if (!platforms.has(base)) throw new Error('请选择数字发或 CatFK 店铺。')
         await api('/cloud/shop', {
           ...common, id: item.id, base, token: String(form.get('token') ?? ''),
           goods: read('goods'), channel: read('channel'), priority: Number(read('priority')),
@@ -234,7 +248,7 @@ export default function Apps({ state, refresh }: PageProps) {
     </div>
     {!resources.length && <div className="card sp-center">
       <Icon size={32} /><h2>暂无{title}</h2>
-      <p className="muted">{isShop ? '添加数字发店铺，保存后探测商品和支付渠道。' : '创建应用需要绑定店铺并验证回调域名。'}</p>
+      <p className="muted">{isShop ? '添加数字发或 CatFK 店铺，保存后探测商品和支付渠道。' : '创建应用需要绑定店铺并验证回调域名。'}</p>
     </div>}
     <div className="grid">{resources.map(resource => {
       const app = 'pid' in resource
@@ -248,8 +262,9 @@ export default function Apps({ state, refresh }: PageProps) {
           <p>{resource.methods.map(method => methods[method]).join(' · ')}　{resource.shops.length} 家店铺</p>
           <small>{resource.domains.join('、')}</small>
         </div> : <div>
-          <p>{channels[resource.channel]} · 费率 {resource.rate}% · 优先级 {resource.priority}</p>
+          <p>{platformName(resource.base)} · {channels[resource.channel]} · 费率 {resource.rate}% · 优先级 {resource.priority}</p>
           <small>商品 ID　{resource.goods}</small>
+          {resource.base === catfk && <p className="muted">单笔本金 &lt; ¥100，不含手续费</p>}
         </div>}
         <div className="row">
           <button className="btn" onClick={() => setItem(resource)}><Pencil />编辑</button>

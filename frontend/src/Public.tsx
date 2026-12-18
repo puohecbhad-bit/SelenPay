@@ -16,8 +16,8 @@ function Home() {
     <section className="landing">
       <div className="landing-text">
         <span className="badge">邀请测试中</span>
-        <h1>数字发收款，<br />接入易支付。</h1>
-        <p>把数字发店铺连接到支持易支付 V1 的应用。<br />统一管理微信与支付宝订单，跟踪每一次支付回调。</p>
+        <h1>多平台收款，<br />接入易支付。</h1>
+        <p>将数字发或 CatFK 店铺接入易支付 V1 应用。<br />统一管理微信与支付宝订单，跟踪每一次支付回调。</p>
         <div className="row">
           <a className="btn primary" href="/register">开始接入 <ArrowRight /></a>
           <a className="btn" href="/docs"><BookOpen />接入文档</a>
@@ -148,7 +148,8 @@ function Docs() {
       <h2>01　连接店铺和应用</h2>
       <CopyValue label="网关地址 · PUBLIC_URL" value={location.origin} />
       <ol>
-        <li>在<a href="/dashboard/shops">店铺管理</a>填写数字发登录码和商品 ID。仅支持 https://www.shuzifa.com/shopApi。支付宝 PC（1）、微信 Native（4）、微信 JSPay（5）分别建店，保存后探测。</li>
+        <li>在<a href="/dashboard/shops">店铺管理</a>新建店铺，选择数字发（<code>https://www.shuzifa.com/shopApi</code>）或 CatFK（<code>https://catfk.com/shopApi</code>）。两者共用 shopApi 接口，请填写所选平台的登录码和商品 ID。登录码不能跨平台使用，已有店铺不能更换平台。</li>
+        <li>支付宝 PC（1）、微信 Native（4）、微信 JSPay（5）分别建店，保存后探测商品和支付渠道。</li>
         <li>在<a href="/dashboard/apps">应用管理</a>添加回调与返回域名，按提示配置 DNS TXT 并验证。绑定店铺、选择支付方式，保存 PID 和仅显示一次的 KEY。密钥只保存在服务端。</li>
         <li>TokenRouter 选择 EasyPay，apiBase 填网关地址，pid 和 pkey 填应用凭据。业务站点通知路径为 <code>/api/v1/payment/webhook/easypay</code>，返回路径为 <code>/payment/result</code>。关闭重复手续费和退款，推荐页面跳转模式。</li>
       </ol>
@@ -184,7 +185,8 @@ function Docs() {
     <section id="amount" className="card stack">
       <h2>05　金额与异常订单</h2>
       <p>本金为正数人民币，最多两位小数，须为商品单价的整数倍。费用按整单向上取整到分，并与最低费用取较大值。例如本金 10 元、费率 6%、无最低费用时，上游只接受 10.00 或 10.60 元。以建单实付额为准，回调与查单仍返回本金。</p>
-      <p>按 UTC+8 建单日预占实付额度，包含待付与过期未关闭订单。CatFK 本金须低于 100 元。收银台 15 分钟后停止展示支付入口，后台仍每 10 分钟核查迟到付款。</p>
+      <p>CatFK 单笔本金须低于 ¥100，手续费不计入此限制。</p>
+      <p>按 UTC+8 建单日预占实付额度，包含待付与过期未关闭订单。收银台 15 分钟后停止展示支付入口，后台仍每 10 分钟核查迟到付款。</p>
       <p>待核实订单请勿换号重下。缺少上游交易号或可信建单金额时，请在店铺核对并人工对账，切勿伪造通知。</p>
     </section>
   </article>
@@ -192,7 +194,7 @@ function Docs() {
 
 export default function Public() {
   useEffect(() => {
-    document.title = `${titles[path] || '数字发收款网关'} · SelenPay Cloud`
+    document.title = `${titles[path] || '数字发与 CatFK 收款网关'} · SelenPay Cloud`
   }, [])
   return <div className="public">
     <header className="sp-between"><Brand /><nav className="row">

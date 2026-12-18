@@ -19,7 +19,16 @@ CREATE TABLE IF NOT EXISTS cloud_domains(
  verified INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(uid,domain)
 );`
 
-const cloudShopBase = "https://www.shuzifa.com/shopApi"
+const (
+	cloudShopBase = "https://www.shuzifa.com/shopApi"
+	catFKBase     = "https://catfk.com/shopApi"
+)
+
+// Both platforms speak shopApi. The login token is scoped to the exact
+// upstream chosen at creation, not an arbitrary tenant-provided URL.
+func supportedShopBase(base string) bool {
+	return base == cloudShopBase || base == catFKBase
+}
 
 var resourceHost = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
@@ -59,7 +68,7 @@ func (g *Gateway) domainChallenge(ctx context.Context, uid, d string, lookup fun
 }
 
 func validResourceShop(s Shop) bool {
-	return s.Base == cloudShopBase && strings.TrimSpace(s.Name) != "" && strings.TrimSpace(s.Goods) != "" && s.method() != "" && fen(s.Rate) >= 0 && fen(s.Rate) <= 10000 && fen(s.Minimum) >= 0 && fen(s.Minimum) <= 10000 && fen(s.Single) >= 0 && fen(s.Daily) >= 0
+	return supportedShopBase(s.Base) && strings.TrimSpace(s.Name) != "" && strings.TrimSpace(s.Goods) != "" && s.method() != "" && fen(s.Rate) >= 0 && fen(s.Rate) <= 10000 && fen(s.Minimum) >= 0 && fen(s.Minimum) <= 10000 && fen(s.Single) >= 0 && fen(s.Daily) >= 0
 }
 
 func validResourceApp(m Merchant) bool {
@@ -160,7 +169,7 @@ func (g *Gateway) cloudResources(w http.ResponseWriter, r *http.Request, u cloud
 			break
 		}
 		s, e := readConfig[Shop](g.db, "shops", in.ID)
-		if e != nil || s.Base != cloudShopBase {
+		if e != nil || !supportedShopBase(s.Base) {
 			break
 		}
 		s.Token, e = g.openSecret(s.Token)

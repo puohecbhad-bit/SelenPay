@@ -155,6 +155,8 @@ func (a *adapter) quote(ctx context.Context, s Shop, n int64) (int, string, int6
 	return int(count), code, total, nil
 }
 
+var errCatFKLimit = errors.New("CatFK 单笔本金须低于 100 元，请降低金额或绑定其他可用渠道")
+
 var errUnknown = errors.New("建单结果待核实，请勿重复付款")
 
 func (g *Gateway) existing(o Order) (Order, error) {
@@ -184,13 +186,19 @@ func (g *Gateway) create(ctx context.Context, o Order) (Order, error) {
 	}
 	sort.SliceStable(shops, func(i, j int) bool { return shops[i].Priority < shops[j].Priority })
 	n := fen(o.Money)
+	var overLimit, eligible bool
 	for _, s := range shops {
 		if ctx.Err() != nil {
 			return o, ctx.Err()
 		}
-		if !s.Enabled || s.method() != o.Type || !s.allows(n) {
+		if !s.Enabled || s.method() != o.Type {
 			continue
 		}
+		if !s.allows(n) {
+			overLimit = true
+			continue
+		}
+		eligible = true
 		// Validate the live bulk quote before reserving capacity.
 		ceiling := s.ceiling(n)
 		if limit := fen(s.Single); limit > 0 && n > limit {
@@ -260,6 +268,9 @@ func (g *Gateway) create(ctx context.Context, o Order) (Order, error) {
 			}
 		}
 		return o, nil
+	}
+	if overLimit && !eligible {
+		return o, errCatFKLimit
 	}
 	return o, errors.New("无可用渠道，请检查商品单价、库存、限额和店铺配置")
 }
