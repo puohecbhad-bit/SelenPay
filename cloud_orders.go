@@ -95,8 +95,15 @@ func (g *Gateway) orderState(u cloudAccount) (result, error) {
 	if shops == nil {
 		shops = []Shop{}
 	}
-	for i := range shops {
-		shops[i].Token = ""
+	type shopView struct {
+		Shop
+		HasToken bool `json:"has_token"`
+	}
+	views := make([]shopView, 0, len(shops))
+	for _, s := range shops {
+		has := s.Token != ""
+		s.Token = ""
+		views = append(views, shopView{s, has})
 	}
 	used, err := g.usage(u.ID)
 	if err != nil {
@@ -115,7 +122,7 @@ func (g *Gateway) orderState(u cloudAccount) (result, error) {
 		return nil, err
 	}
 	l := u.limits()
-	return result{"email": u.Email, "plan": u.Plan, "expires": u.Expires, "used": used, "quota": l.Quota, "max_apps": l.Apps, "max_shops": l.Shops, "apps": apps, "shops": shops, "orders": orders, "logs": logs, "stats": stats}, nil
+	return result{"email": u.Email, "plan": u.Plan, "expires": u.Expires, "used": used, "quota": l.Quota, "max_apps": l.Apps, "max_shops": l.Shops, "apps": apps, "shops": views, "orders": orders, "logs": logs, "stats": stats}, nil
 }
 
 func (g *Gateway) cloudOrders(w http.ResponseWriter, r *http.Request, u cloudAccount) {

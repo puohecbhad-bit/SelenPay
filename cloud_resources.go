@@ -173,21 +173,33 @@ func (g *Gateway) cloudResources(w http.ResponseWriter, r *http.Request, u cloud
 			break
 		}
 		s.Token, e = g.openSecret(s.Token)
-		if e != nil || s.Token == "" {
+		if e != nil {
 			break
 		}
 		a, e := g.adapter(s)
 		if e == nil {
 			if info, e := a.metadata(ctx, s, true); e == nil && info.code(s) != "" {
-				respond(w, 200, result{"msg": "店铺及支付通道可用"})
+				msg := "已读取店铺渠道及商品报价"
+				if s.Token == "" {
+					msg = "商品报价正常，请在商家中心确认已开通所选渠道"
+				}
+				respond(w, 200, result{"msg": msg})
 				return
 			}
 		}
-		respond(w, 502, result{"msg": "店铺探测失败，请核对令牌、商品及通道"})
+		respond(w, 502, result{"msg": "店铺探测失败，请核对商品和支付渠道，若配置了 Token 也请检查其有效性"})
 		return
 	case "/cloud/shop":
-		var s Shop
-		if dec.Decode(&s) != nil {
+		var input struct {
+			Shop
+			ClearToken bool `json:"clear_token"`
+		}
+		if dec.Decode(&input) != nil {
+			break
+		}
+		s := input.Shop
+		s.Token = strings.TrimSpace(s.Token)
+		if len(s.Token) > 4096 || (input.ClearToken && s.Token != "") {
 			break
 		}
 		if s.ID == "" || strings.Contains(s.Goods, "://") {
@@ -195,6 +207,12 @@ func (g *Gateway) cloudResources(w http.ResponseWriter, r *http.Request, u cloud
 		}
 		if !validResourceShop(s) {
 			break
+		}
+		if s.Token != "" {
+			s.Token, err = g.sealSecret(s.Token)
+			if err != nil {
+				break
+			}
 		}
 		if s.ID == "" {
 			s.ID = secret(8)
@@ -207,18 +225,11 @@ func (g *Gateway) cloudResources(w http.ResponseWriter, r *http.Request, u cloud
 				break
 			}
 			previous = encode(old)
-			if s.Token == "" {
-				s.Token, e = g.openSecret(old.Token)
-				if e != nil {
-					break
-				}
+			if s.Token == "" && !input.ClearToken {
+				s.Token = old.Token
 			}
 		}
-		if strings.TrimSpace(s.Token) == "" {
-			break
-		}
-		s.Token, err = g.sealSecret(s.Token)
-		if err != nil || !g.saveResource(ctx, u.ID, "shops", s.ID, previous, s) {
+		if !g.saveResource(ctx, u.ID, "shops", s.ID, previous, s) {
 			break
 		}
 		g.adapters.Clear()

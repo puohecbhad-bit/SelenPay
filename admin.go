@@ -142,7 +142,7 @@ func (g *Gateway) shop(s Shop) (Shop, bool) {
 			s.Token = old.Token
 		}
 	}
-	if strings.TrimSpace(s.Token) == "" {
+	if strings.TrimSpace(s.Token) == "" && !supportedShopBase(s.Base) {
 		return s, false
 	}
 	ok := storeConfig(g.db, "shops", s.ID, s, previous)

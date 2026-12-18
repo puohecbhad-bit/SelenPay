@@ -51,7 +51,7 @@ type previewAPI interface {
 // Read-only by construction. A sample fee is not a rate, especially when
 // the upstream applies rounding or a minimum fee.
 func previewShop(ctx context.Context, client previewAPI, s Shop) (result, error) {
-	channels, err := client.GetUserChannels(ctx)
+	channels, err := lookupChannels(ctx, client, s)
 	if err != nil || len(channels) == 0 {
 		return nil, errors.New("未读取到支付渠道，请核对所选平台和店铺 Token")
 	}
@@ -71,7 +71,7 @@ func previewShop(ctx context.Context, client previewAPI, s Shop) (result, error)
 	meta := metadata{channels: channels}
 	quotes := []result{}
 	blocked := false
-	for _, option := range []struct{ id, name string }{{"1", "支付宝 PC"}, {"4", "微信 Native"}, {"5", "微信 JSPay"}} {
+	for _, option := range shopChannels {
 		s.Channel = option.id
 		if meta.code(s) == "" {
 			continue
@@ -97,7 +97,7 @@ func previewShop(ctx context.Context, client previewAPI, s Shop) (result, error)
 		}
 		return nil, errors.New("未获得包含原价的有效渠道报价，请在商家中心确认价格、库存和渠道，或手动配置")
 	}
-	return result{"goods": s.Goods, "name": info.Name, "minimum_quantity": qty, "stock": stock, "channels": quotes}, nil
+	return result{"channel_source": map[bool]string{true: "known", false: "shop"}[strings.TrimSpace(s.Token) == ""], "goods": s.Goods, "name": info.Name, "minimum_quantity": qty, "stock": stock, "channels": quotes}, nil
 }
 
 func (g *Gateway) inspectShop(w http.ResponseWriter, r *http.Request, u cloudAccount) {
@@ -106,8 +106,8 @@ func (g *Gateway) inspectShop(w http.ResponseWriter, r *http.Request, u cloudAcc
 		return
 	}
 	var s Shop
-	if json.NewDecoder(r.Body).Decode(&s) != nil || strings.TrimSpace(s.Token) == "" || len(s.Token) > 4096 || !supportedShopBase(s.Base) {
-		respond(w, 400, result{"msg": "请选择平台并填写对应的店铺 Token"})
+	if json.NewDecoder(r.Body).Decode(&s) != nil || len(s.Token) > 4096 || !supportedShopBase(s.Base) {
+		respond(w, 400, result{"msg": "请选择支持的平台并检查输入长度"})
 		return
 	}
 	s.Goods = shopGoodsID(s.Base, s.Goods)

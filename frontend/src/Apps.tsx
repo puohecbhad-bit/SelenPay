@@ -12,6 +12,7 @@ const merchantPages = new Map([
   [catfk, 'https://catfk.com/merchant'],
 ])
 const platformName = (base: string) => platforms.get(base) ?? base
+const hasToken = (shop: Shop & { has_token?: boolean }) => shop.has_token === true
 const channels: Record<string, string> = { '1': '支付宝 PC', '4': '微信 Native', '5': '微信 JSPay' }
 const methods: Record<string, string> = { wxpay: '微信支付', alipay: '支付宝' }
 const blankShop: Shop = {
@@ -81,7 +82,10 @@ function ShopFields({ shop, inspecting, setInspecting }: {
   const [channel, setChannel] = useState(shop.channel)
   const [result, setResult] = useState<Inspection>()
   const [error, setError] = useState('')
-  const tokenInput = useRef<HTMLInputElement>(null)
+  const [token, setToken] = useState('')
+  const [clearToken, setClearToken] = useState(false)
+  const savedToken = hasToken(shop)
+  const usesToken = !clearToken && (savedToken || !!token.trim())
   const revision = useRef(0)
   const quote = result?.channels.find(item => item.id === channel)
   function invalidate() {
@@ -92,16 +96,16 @@ function ShopFields({ shop, inspecting, setInspecting }: {
     if (result) setChannel(shop.channel)
   }
   async function inspect() {
-    const token = tokenInput.current?.value ?? ''
     const input = goods.trim()
     const request = ++revision.current
     setInspecting(true)
     setError('')
     try {
-      if (!platforms.has(base) || !token.trim()) throw new Error('请填写当前平台的店铺 Token。')
+      if (!platforms.has(base)) throw new Error('请选择数字发或 CatFK 店铺。')
       productId(base, input)
-      const data = await api<Inspection>('/cloud/inspect', { base, token, goods: input })
+      const data = await api<Inspection>('/cloud/inspect', { base, token: token.trim(), goods: input })
       if (request !== revision.current) return
+      if (!token.trim()) data.channels = data.channels.filter(item => Object.hasOwn(channels, item.id))
       setGoods(data.goods)
       setName(previous => previous?.trim() ? previous : undefined)
       setResult(data)
@@ -121,6 +125,8 @@ function ShopFields({ shop, inspecting, setInspecting }: {
       {shop.id ? <input readOnly value={platformName(shop.base)} /> :
         <select name="base" value={base} onChange={event => {
           invalidate()
+          setToken('')
+          setClearToken(false)
           setGoods('')
           setBase(event.target.value)
         }}>
@@ -132,15 +138,9 @@ function ShopFields({ shop, inspecting, setInspecting }: {
     </label>
     <div className="merchant-entry">
       <button type="button" className="btn" onClick={() => setMerchant(true)}><Store />打开商家中心</button>
-      <small>可在官方页面登录并创建商品。返回后，请填写店铺 Token 和商品链接或 ID。</small>
+      <small>可在官方页面创建商品。{shop.id ? '返回后填写商品 ID。' : '返回后填写商品链接或 ID，即可自动检测，无需店铺 Token。'}</small>
       {merchant && <MerchantCenter base={base} close={() => setMerchant(false)} />}
     </div>
-    <label>{platformName(base)} 店铺 Token
-      <input key={base} ref={tokenInput} type="password" name="token" required={!shop.id} autoComplete="new-password"
-        onChange={invalidate}
-        placeholder={shop.id ? '留空保留原 Token' : '粘贴店铺 Token'} />
-      <small>用于查询该店铺支持的支付渠道。请勿填写账号密码、验证码、Cookie 或 SelenPay 商户密钥。</small>
-    </label>
     <div className="product-entry">
       <label>{shop.id ? '商品 ID' : '商品链接或 ID'}
         <input required name="goods" value={goods} onChange={event => { invalidate(); setGoods(event.target.value) }} />
@@ -150,11 +150,27 @@ function ShopFields({ shop, inspecting, setInspecting }: {
       </button>}
     </div>
     {error && <small role="alert">{error}</small>}
+    <details key={base} className="shop-advanced">
+      <summary>高级设置 · 店铺 Token（{clearToken ? '保存后清除' : token.trim() ? '已填写' : savedToken ? '已配置' : '可选'}）</summary>
+      <label>{platformName(base)} 店铺 Token
+        <input type="password" name="token" autoComplete="new-password" value={token} disabled={clearToken}
+          onChange={event => { invalidate(); setToken(event.target.value) }}
+          placeholder={savedToken ? '留空保留原 Token' : '留空使用免 Token 模式'} />
+        <small>仅在需要查询店铺已开通的渠道时填写当前平台的 Token。请勿填写密码、验证码、Cookie 或商户密钥。</small>
+      </label>
+      {savedToken && <label>
+        <input type="checkbox" name="clear_token" checked={clearToken} onChange={event => {
+          setClearToken(event.target.checked)
+          setToken('')
+        }} />保存时清除已存 Token，改用免 Token 模式
+      </label>}
+    </details>
     <label>支付渠道<select name="channel" value={channel} onChange={event => setChannel(event.target.value)}>
       {result?.channels.length
         ? result.channels.map(item => <option key={item.id} value={item.id}>{item.name}（{item.id}）</option>)
         : Object.entries(channels).map(([id, name]) => <option value={id} key={id}>{name}（{id}）</option>)}
     </select></label>
+    {!usesToken && <small>免 Token 模式仅查询支付宝 PC（1）、微信 Native（4）、微信 JSPay（5）的报价。获得报价不代表店铺已开通该渠道，请在商家中心核对渠道、费率和最低费用。</small>}
     {result && <section className="shop-quote" aria-live="polite">
       <div className="sp-between">
         <b>{result.name}</b>
@@ -165,7 +181,7 @@ function ShopFields({ shop, inspecting, setInspecting }: {
         <div>{quote.name} · 单价 ¥{quote.unit} × {quote.quantity}</div>
         <div className="sp-between"><span>本金 ¥{quote.principal}</span><span>手续费 ¥{quote.fee}</span><b>合计 ¥{quote.total}</b></div>
         <small>本次试算仅供参考。请按平台实际收费填写费率和最低费用，确认后手动保存。</small>
-      </> : <small>未检测到可用渠道，请核对商品或手动配置。</small>}
+      </> : <small>未获取到渠道报价，请核对商品或手动配置。</small>}
     </section>}
     <div className="grid">
       {fees.map(([field, title]) => <label key={field}>{title}
@@ -295,8 +311,10 @@ function Editor({ item, shops, close, refresh }: {
       } else {
         const base = item.id ? item.base : read('base')
         if (!platforms.has(base)) throw new Error('请选择数字发或 CatFK 店铺。')
+        const clearToken = hasToken(item) && form.has('clear_token')
         await api('/cloud/shop', {
-          ...common, id: item.id, base, token: String(form.get('token') ?? ''),
+          ...common, id: item.id, base, token: clearToken ? '' : read('token'),
+          ...(clearToken && { clear_token: true }),
           goods: item.id ? read('goods') : productId(base, read('goods')),
           channel: read('channel'), priority: Number(read('priority')),
           rate: read('rate'), minimum: read('minimum'), daily: read('daily'), single: read('single'),
@@ -380,12 +398,12 @@ export default function Apps({ state, refresh }: PageProps) {
       <div className="row" style={{flexWrap:'wrap'}}>
         {Array.from(platforms, ([url, title]) => <button type="button" key={url} className="btn" onClick={() => setPortal(url)}><Store />{title}商家中心</button>)}
       </div>
-      <small>在官方商家中心创建商品，再点「新建店铺」填写店铺 Token 和商品链接。</small>
+      <small>在商家中心创建商品后，点击「新建店铺」，填写商品链接或 ID 即可自动检测，无需店铺 Token。</small>
       {portal && <MerchantCenter base={portal} close={() => setPortal(undefined)} />}
     </div>}
     {!resources.length && <div className="card sp-center">
       <Icon size={32} /><h2>暂无{title}</h2>
-      <p className="muted">{isShop ? '添加数字发或 CatFK 店铺，保存后探测商品和支付渠道。' : '创建应用需要绑定店铺并验证回调域名。'}</p>
+      <p className="muted">{isShop ? '添加数字发或 CatFK 店铺，选择已开通的支付渠道并核对费率。' : '创建应用需要绑定店铺并验证回调域名。'}</p>
     </div>}
     <div className="grid">{resources.map(resource => {
       const app = 'pid' in resource
@@ -400,7 +418,8 @@ export default function Apps({ state, refresh }: PageProps) {
           <small>{resource.domains.join('、')}</small>
         </div> : <div>
           <p>{platformName(resource.base)} · {channels[resource.channel]} · 费率 {resource.rate}% · 优先级 {resource.priority}</p>
-          <small>商品 ID　{resource.goods}</small>
+          <small>商品 ID　{resource.goods} · {hasToken(resource) ? '已配置 Token' : '免 Token'}</small>
+          {!hasToken(resource) && <p className="muted">探测仅核对商品报价，请在商家中心确认渠道已开通及实际费率。</p>}
           {resource.base === catfk && <p className="muted">单笔本金 &lt; ¥100，不含手续费</p>}
         </div>}
         <div className="row">

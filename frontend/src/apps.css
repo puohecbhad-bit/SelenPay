@@ -13,6 +13,9 @@ body:has(.resource-editor[open]) { overflow:hidden }
 .merchant-entry,.product-entry { display:flex; gap:12px; align-items:center }
 .merchant-entry small,.product-entry label { flex:1; min-width:0 }
 .product-entry { align-items:end }
+.shop-advanced { border-block:1px solid var(--line); padding:12px 0; font-size:14px }
+.shop-advanced summary { cursor:pointer }
+.shop-advanced label { margin-top:12px }
 .merchant-center { width:min(1240px,96vw); height:92dvh; max-width:96vw; max-height:96dvh; padding:18px; color:white; border-color:#555 }
 .merchant-center[open] { display:grid; grid-template-rows:auto auto minmax(0,1fr); gap:12px; align-content:stretch }
 .merchant-center::backdrop { background:#000e }

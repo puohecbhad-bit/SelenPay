@@ -28,6 +28,10 @@ type fixture struct {
 
 func setup(t *testing.T) *fixture {
 	t.Helper()
+	return setupChannelMode(t, true)
+}
+func setupChannelMode(t *testing.T, withToken bool) *fixture {
+	t.Helper()
 	db, err := openDB(":memory:")
 	require.NoError(t, err)
 	t.Cleanup(func() { db.Close() })
@@ -36,6 +40,9 @@ func setup(t *testing.T) *fixture {
 		var data any
 		switch r.URL.Path {
 		case "/Shop/getUserChannel":
+			if !withToken {
+				t.Error("unexpected channel lookup without token")
+			}
 			data = []result{{"id": 4, "code": "WeixinNative", "status": 1}}
 		case "/Shop/goodsInfo":
 			data = result{"goods_key": "goods", "extend": result{"stock_count": 100}}
@@ -64,6 +71,9 @@ func setup(t *testing.T) *fixture {
 	}))
 	t.Cleanup(shop.Close)
 	f.shop = Shop{ID: "fixture", Base: shop.URL, Token: secret(16), Goods: "goods", Channel: "4", Rate: "6", Minimum: "0.10", Single: "0", Daily: "10.60", Enabled: true}
+	if !withToken {
+		f.shop.Token = ""
+	}
 	require.True(t, storeConfig(db, "shops", f.shop.ID, f.shop, ""))
 	for _, s := range []Shop{f.shop, {Base: shop.URL}} {
 		a, err := f.g.adapter(s)
@@ -96,7 +106,11 @@ func post(h http.Handler, path string, p url.Values) *httptest.ResponseRecorder 
 }
 
 func TestPaymentLifecycle(t *testing.T) {
-	f := setup(t)
+	t.Run("store channels", func(t *testing.T) { testPaymentLifecycle(t, true) })
+	t.Run("known channels", func(t *testing.T) { testPaymentLifecycle(t, false) })
+}
+func testPaymentLifecycle(t *testing.T, withToken bool) {
+	f := setupChannelMode(t, withToken)
 	h := f.g.handler()
 	var attempts atomic.Int32
 	notifications := make(chan url.Values, 2)

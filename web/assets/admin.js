@@ -265,8 +265,8 @@ function edit(item) {
   byId('merchant').disabled = byId('merchant').hidden = !merchant
   byId('shop').disabled = byId('shop').hidden = merchant
   byId('rotateLabel').hidden = !item
-  fields.token.required = !item
-  fields.token.placeholder = item ? '留空保留，修改地址需重新填写' : '输入店铺令牌'
+  fields.token.required = false
+  fields.token.placeholder = item ? '留空保留，修改地址需重新填写' : '数字发和 CatFK 可留空，按已知渠道询价'
   byId('title').textContent = `${item ? '编辑' : '新增'}${views[view].name}`
   if (item) {
     fields.name.value = item.name

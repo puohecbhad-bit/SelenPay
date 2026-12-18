@@ -84,7 +84,7 @@ func (g *Gateway) adapter(s Shop) (*adapter, error) {
 
 func (a *adapter) fetch(ctx context.Context, s Shop) (metadata, error) {
 	var m metadata
-	channels, err := a.client.GetUserChannels(ctx)
+	channels, err := lookupChannels(ctx, a.client, s)
 	if err != nil {
 		return m, err
 	}
@@ -123,7 +123,16 @@ func (a *adapter) metadata(ctx context.Context, s Shop, force bool) (metadata, e
 }
 
 func (m metadata) code(s Shop) string {
-	expected := map[string]string{"1": "AlipayPc", "4": "WeixinNative", "5": "WeixinJspay"}[s.Channel]
+	var expected string
+	for _, option := range shopChannels {
+		if option.id == s.Channel {
+			expected = option.code
+			break
+		}
+	}
+	if expected == "" {
+		return ""
+	}
 	for _, c := range m.channels {
 		if c.ID.String() == s.Channel && c.Code == expected && (!c.Status.Set || c.Status.Value == 1) {
 			return expected
