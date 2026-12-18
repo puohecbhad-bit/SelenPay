@@ -130,15 +130,15 @@ function ShopFields({ shop, inspecting, setInspecting }: {
       <small>{shop.id ? '已有店铺不能更换平台。如需切换，请新建店铺。' : '切换平台会清空登录码、商品和检测结果。'}</small>
       {base === catfk && <small>CatFK 单笔本金须低于 ¥100，手续费不计入此限制。</small>}
     </label>
-    {!shop.id && <div className="merchant-entry">
+    <div className="merchant-entry">
       <button type="button" className="btn" onClick={() => setMerchant(true)}><Store />商家中心</button>
-      <small>可在官方页面登录并创建商品。返回后，请自行填写获准使用的店铺登录码和商品链接或 ID。</small>
+      <small>可在官方页面登录并创建商品。返回后，请填写本平台 API Token 和商品链接或 ID。</small>
       {merchant && <MerchantCenter base={base} close={() => setMerchant(false)} />}
-    </div>}
-    <label>{platformName(base)}登录码
+    </div>
+    <label>{platformName(base)} API Token
       <input key={base} ref={tokenInput} type="password" name="token" required={!shop.id} autoComplete="new-password"
         onChange={invalidate}
-        placeholder={shop.id ? '留空保留原登录码' : '输入完整登录码'} />
+        placeholder={shop.id ? '留空保留原 Token' : '粘贴平台 API Token'} />
     </label>
     <div className="product-entry">
       <label>{shop.id ? '商品 ID' : '商品链接或 ID'}
