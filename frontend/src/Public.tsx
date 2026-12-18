@@ -18,8 +18,9 @@ function Home() {
   return <>
     <section className="landing">
       <div className="landing-text">
-        <h1>多平台收款，<br />接入易支付。</h1>
-        <p>将数字发或 CatFK 店铺接入易支付 V1 应用。<br />统一管理微信与支付宝订单，跟踪每一次支付回调。</p>
+        <h1>支付接入中间件，<br />连接易支付。</h1>
+        <p>SelenPay Cloud 是支付接入与回调中间件。<br />连接数字发或 CatFK，跟踪订单回调，不经手商户资金。</p>
+        <p className="landing-notice">由个人独立运营。SelenPay Cloud 与数字发、云猫寄售（CatFK）不存在隶属、代理、合作、授权或官方背书关系，仅提供技术接入。SelenPay Cloud 不提供、不代办、不具备结算、分账、提现、资金托管或代收资质。商户款项由商户配置的平台和相关渠道按其规则直接处理。</p>
         <div className="row">
           <a className="btn primary" href="/register">开始接入 <ArrowRight /></a>
           <a className="btn" href="/docs"><BookOpen />接入文档</a>
@@ -29,7 +30,7 @@ function Home() {
     </section>
     <section className="landing-features">
       <article><CodeXml /><h2>易支付 V1</h2><p>支持页面跳转和原生下单，保留现有商户端的接入方式。</p></article>
-      <article><Layers /><h2>多店铺管理</h2><p>按应用绑定店铺，设置优先级与限额。费率按平台和支付渠道自动匹配。</p></article>
+      <article><Layers /><h2>支付接入与分流</h2><p>按应用绑定店铺，设置优先级与限额。费率按平台和支付渠道自动匹配。</p></article>
       <article><Radio /><h2>支付通知追踪</h2><p>查看回调耗时与失败原因，主动查单或重发已付款通知。</p></article>
     </section>
   </>
@@ -174,11 +175,11 @@ function Docs() {
     <section id="start" className="card stack">
       <h2>01　注册与开店</h2>
       <CopyValue label="网关地址 · PUBLIC_URL" value={location.origin} />
-      <p>准备一个可收信的邮箱、有权使用的数字发或 CatFK 店铺、可修改 DNS 的域名和可接收公网 HTTPS 请求的服务端。商户应用发起订单，SelenPay Cloud 选择绑定店铺、生成收银台并查单，确认付款后再通知你的服务端。</p>
+      <p>准备一个可收信的邮箱、有权使用的数字发或 CatFK 店铺、可修改 DNS 的域名和可接收公网 HTTPS 请求的服务端。商户业务系统发起订单，SelenPay Cloud 选择绑定店铺、生成收银台并查单，确认支付状态后再通知你的服务端。SelenPay Cloud 只提供接入、回调与对账能力。</p>
       <ol>
         <li><a href="/register">注册账户</a>，阅读<a href="/terms">服务条款</a>和<a href="/privacy">隐私政策</a>，分别勾选确认。设置至少 12 个字符、最多 72 字节的密码。注册、验证邮箱和登录各需一次 Cap。邮件码有效 15 分钟，重新申请后使用最新一封。</li>
         <li>在<a href="/dashboard/shops">店铺管理</a>新建店铺，选择数字发（<code>https://www.shuzifa.com/shopApi</code>）或 CatFK（<code>https://catfk.com/shopApi</code>）。已有店铺不能更换平台，Token 不能跨平台使用。</li>
-        <li>点击“商家中心”，在官方页面登录，按平台要求开通收款并创建或选择已上架商品。确认商品归属、单价、库存、最低购买量、购买上限和实际支付渠道。若窗口内无法登录，请在新标签打开。SelenPay Cloud 不读取官方登录状态。</li>
+        <li>点击“商家中心”，在官方页面登录，按平台要求开通相关支付能力并创建或选择已上架商品。确认商品归属、单价、库存、最低购买量、购买上限和实际支付渠道。若窗口内无法登录，请在新标签打开。SelenPay Cloud 不读取官方登录状态。</li>
         <li>返回配置，填写同平台的完整 <code>/item/商品ID</code> 链接或商品 ID，点击“自动检测”即可查看报价，无需店铺 Token。也可直接手动配置。</li>
         <li>免 Token 模式只查询支付宝 PC（1）、微信 Native（4）和微信 JSPay（5）的报价。获得报价不代表店铺已开通该渠道。请在商家中心确认后，为每个渠道分别建店。选择渠道后会自动显示平台费率和每单最低费用。</li>
         <li>如需查询店铺已开通的渠道，可在“高级设置”填写对应平台的店铺 Token。编辑时留空保留原 Token，勾选“保存时清除已存 Token”并保存即可改用免 Token 模式。</li>
@@ -266,7 +267,7 @@ function Docs() {
         <tr><td>addtime、endtime</td><td>创建与确认付款时间，UTC+8，格式 YYYY-MM-DD HH:mm:ss。未确认付款时 endtime 为空串。</td></tr>
       </tbody></table></div>
       <p><strong>orders · 商户列表。</strong>可选 <code>page</code> 从 1 开始，<code>limit</code> 为 1–50，默认或超范围时取 20。按创建时间和网关单号倒序返回 code、msg、data 数组和本页条数 count。各行含上表字段及 <code>state</code>（creating、pending、unknown、paid、expired），不含逐行 code 或 msg。</p>
-      <p><strong>query · 商户信息。</strong>无需附加参数。除 code、msg 外，返回 pid、整数 active（1 启用、0 停用）及历史订单总数 orders。active 不代表套餐额度或渠道可用。网关不提供余额、结算、提现、退款或上游关单接口。</p>
+      <p><strong>query · 商户信息。</strong>无需附加参数。除 code、msg 外，返回 pid、整数 active（1 启用、0 停用）及历史订单总数 orders。active 不代表套餐额度或渠道可用。SelenPay Cloud 不提供余额、结算、分账、提现、资金托管、代收、退款或上游关单接口。</p>
     </section>
     <section id="sign" className="card stack">
       <h2>06　签名与幂等</h2>
@@ -328,7 +329,7 @@ function Docs() {
 
 export default function Public() {
   useEffect(() => {
-    document.title = `${titles[path] || '数字发与 CatFK 收款网关'} · SelenPay Cloud`
+    document.title = `${titles[path] || 'SelenPay Cloud 支付接入中间件'} · SelenPay Cloud`
   }, [])
   return <div className="public">
     <header className="sp-between"><Brand /><nav className="row">

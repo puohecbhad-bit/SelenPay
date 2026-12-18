@@ -211,7 +211,7 @@ export default function Subscription({ state, refresh, children }: PageProps & {
               : `${state.plan === plan ? '续费' : '购买'} ${title(plan)} · ${methods[method]}`}
           </button>
         </> : data && <p>在线购买暂未开启。</p>}
-        <small>支付平台可能另收渠道手续费，最终实付金额以收银台为准。</small>
+        <small>相关支付渠道可能另收渠道手续费，最终实付金额以收银台为准。SelenPay Cloud 只提供套餐支付接入，不经手商户业务资金。</small>
         {notice && <p role="status">{notice}</p>}
       </section>
       {children}

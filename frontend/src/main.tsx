@@ -78,7 +78,7 @@ function Overview({ state }: PageProps) {
   return <div className="stack">
     <section className="card sp-hero">
       <CharacterMoon />
-      <div className="row"><CircleDollarSign />今日收款金额</div>
+      <div className="row"><CircleDollarSign />今日已确认订单金额</div>
       <strong><small>¥</small> {stats.total}</strong>
       <div className="sp-metrics">
         <a href="/dashboard/orders">今日订单<b>{stats.count}</b></a>
