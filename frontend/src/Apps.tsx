@@ -98,7 +98,7 @@ function ShopFields({ shop, inspecting, setInspecting }: {
     setInspecting(true)
     setError('')
     try {
-      if (!platforms.has(base) || !token.trim()) throw new Error('请填写当前平台的店铺登录码。')
+      if (!platforms.has(base) || !token.trim()) throw new Error('请填写当前平台的店铺 Token。')
       productId(base, input)
       const data = await api<Inspection>('/cloud/inspect', { base, token, goods: input })
       if (request !== revision.current) return
@@ -127,18 +127,19 @@ function ShopFields({ shop, inspecting, setInspecting }: {
           {Array.from(platforms, ([url, name]) => <option key={url} value={url}>{name}</option>)}
         </select>}
       <small>{base}</small>
-      <small>{shop.id ? '已有店铺不能更换平台。如需切换，请新建店铺。' : '切换平台会清空登录码、商品和检测结果。'}</small>
+      <small>{shop.id ? '已有店铺不能更换平台。如需切换，请新建店铺。' : '切换平台会清空店铺 Token、商品和检测结果。'}</small>
       {base === catfk && <small>CatFK 单笔本金须低于 ¥100，手续费不计入此限制。</small>}
     </label>
     <div className="merchant-entry">
-      <button type="button" className="btn" onClick={() => setMerchant(true)}><Store />商家中心</button>
-      <small>可在官方页面登录并创建商品。返回后，请填写本平台 API Token 和商品链接或 ID。</small>
+      <button type="button" className="btn" onClick={() => setMerchant(true)}><Store />打开商家中心</button>
+      <small>可在官方页面登录并创建商品。返回后，请填写店铺 Token 和商品链接或 ID。</small>
       {merchant && <MerchantCenter base={base} close={() => setMerchant(false)} />}
     </div>
-    <label>{platformName(base)} API Token
+    <label>{platformName(base)} 店铺 Token
       <input key={base} ref={tokenInput} type="password" name="token" required={!shop.id} autoComplete="new-password"
         onChange={invalidate}
-        placeholder={shop.id ? '留空保留原 Token' : '粘贴平台 API Token'} />
+        placeholder={shop.id ? '留空保留原 Token' : '粘贴店铺 Token'} />
+      <small>用于查询该店铺支持的支付渠道。请勿填写账号密码、验证码、Cookie 或 SelenPay 商户密钥。</small>
     </label>
     <div className="product-entry">
       <label>{shop.id ? '商品 ID' : '商品链接或 ID'}
@@ -360,6 +361,7 @@ function Probe({ id }: { id: string }) {
 }
 
 export default function Apps({ state, refresh }: PageProps) {
+  const [portal, setPortal] = useState<string>()
   const isShop = location.pathname.replace(/\/+$/, '').endsWith('/shops')
   const [item, setItem] = useState<Resource>()
   const resources = isShop ? state.shops : state.apps
@@ -374,6 +376,13 @@ export default function Apps({ state, refresh }: PageProps) {
         : resources.length >= limit ? <a href="/dashboard/billing">已达上限，查看套餐</a>
         : <button className="btn primary" onClick={() => setItem(isShop ? blankShop : blankApp)}><Plus />新建{title}</button>}
     </div>
+    {isShop && <div className="stack">
+      <div className="row" style={{flexWrap:'wrap'}}>
+        {Array.from(platforms, ([url, title]) => <button type="button" key={url} className="btn" onClick={() => setPortal(url)}><Store />{title}商家中心</button>)}
+      </div>
+      <small>在官方商家中心创建商品，再点「新建店铺」填写店铺 Token 和商品链接。</small>
+      {portal && <MerchantCenter base={portal} close={() => setPortal(undefined)} />}
+    </div>}
     {!resources.length && <div className="card sp-center">
       <Icon size={32} /><h2>暂无{title}</h2>
       <p className="muted">{isShop ? '添加数字发或 CatFK 店铺，保存后探测商品和支付渠道。' : '创建应用需要绑定店铺并验证回调域名。'}</p>

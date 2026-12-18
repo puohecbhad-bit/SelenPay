@@ -53,7 +53,7 @@ type previewAPI interface {
 func previewShop(ctx context.Context, client previewAPI, s Shop) (result, error) {
 	channels, err := client.GetUserChannels(ctx)
 	if err != nil || len(channels) == 0 {
-		return nil, errors.New("未读取到支付渠道，请核对所选平台和店铺登录码")
+		return nil, errors.New("未读取到支付渠道，请核对所选平台和店铺 Token")
 	}
 	info, err := client.GetGoodsInfo(ctx, s.Goods)
 	if err != nil || (info.GoodsKey != "" && info.GoodsKey != s.Goods) {
@@ -107,7 +107,7 @@ func (g *Gateway) inspectShop(w http.ResponseWriter, r *http.Request, u cloudAcc
 	}
 	var s Shop
 	if json.NewDecoder(r.Body).Decode(&s) != nil || strings.TrimSpace(s.Token) == "" || len(s.Token) > 4096 || !supportedShopBase(s.Base) {
-		respond(w, 400, result{"msg": "请选择平台并填写对应的店铺登录码"})
+		respond(w, 400, result{"msg": "请选择平台并填写对应的店铺 Token"})
 		return
 	}
 	s.Goods = shopGoodsID(s.Base, s.Goods)
