@@ -300,7 +300,8 @@ func TestFinalChargeRechecksLimitsAndFreezesActualFee(t *testing.T) {
 func TestRoutingAndPrincipalPrecision(t *testing.T) {
 	s := Shop{Base: "https://www.catfk.com/shopApi", Rate: "1.80", Minimum: "0.10"}
 	require.True(t, s.allows(9999))
-	require.False(t, s.allows(10000))
+	require.True(t, s.allows(10000))
+	require.True(t, s.allows(50000))
 	require.EqualValues(t, 110, s.ceiling(100))
 	require.EqualValues(t, 1020, s.ceiling(1001))
 	require.EqualValues(t, -1, fen("10.001"))

@@ -119,6 +119,9 @@ func (g *Gateway) merchant(m Merchant) (Merchant, bool) {
 
 func (g *Gateway) shop(s Shop) (Shop, bool) {
 	s.Base = strings.TrimRight(s.Base, "/")
+	if !s.normalizePrincipalLimit() {
+		return s, false
+	}
 	if s.ID == "" {
 		s.usePlatformFee(nil)
 	}

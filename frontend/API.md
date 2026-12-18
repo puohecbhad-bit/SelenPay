@@ -11,3 +11,5 @@ POST /cloud/inspect {base,token,goods} → {goods,name,minimum_quantity,stock,ch
 Shop responses include has_token only. POST /cloud/shop accepts optional token, blank keeps the saved credential, clear_token=true removes it. POST /cloud/inspect accepts optional token and reports channel_source=known or shop. A quote does not verify channel activation.
 
 GET /cloud/state includes fee_defaults[base][channel] with decimal strings rate (percent) and minimum (CNY). New shops and channel changes use these defaults. Send empty strings for both fields to reset legacy custom fees, or resubmit the stored pair unchanged to retain it on the same channel.
+
+CatFK shops accept optional principal_limit (decimal CNY, inclusive, principal only). Empty or zero defers to CatFK. Shuzifa ignores this field. single and daily still cap fee-inclusive amounts.

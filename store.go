@@ -25,18 +25,19 @@ type Merchant struct {
 }
 
 type Shop struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	Base     string `json:"base"`
-	Token    string `json:"token,omitempty"`
-	Goods    string `json:"goods"`
-	Channel  string `json:"channel"`
-	Priority int    `json:"priority"`
-	Enabled  bool   `json:"enabled"`
-	Rate     string `json:"rate"`
-	Minimum  string `json:"minimum"`
-	Single   string `json:"single"`
-	Daily    string `json:"daily"`
+	PrincipalLimit string `json:"principal_limit,omitempty"`
+	ID             string `json:"id"`
+	Name           string `json:"name"`
+	Base           string `json:"base"`
+	Token          string `json:"token,omitempty"`
+	Goods          string `json:"goods"`
+	Channel        string `json:"channel"`
+	Priority       int    `json:"priority"`
+	Enabled        bool   `json:"enabled"`
+	Rate           string `json:"rate"`
+	Minimum        string `json:"minimum"`
+	Single         string `json:"single"`
+	Daily          string `json:"daily"`
 }
 
 type Summary struct {
@@ -190,6 +191,9 @@ func dayStart(t int64) int64 {
 // Use a per-shop write lock even on Postgres. Reserve before sending
 // /Pay/order. A crash after that point must never trigger a second create.
 func (g *Gateway) reserve(o *Order, s Shop, amount int64) error {
+	if !s.allows(fen(o.Money)) {
+		return errCatFKLimit
+	}
 	tx, err := g.db.Begin()
 	if err != nil {
 		return err

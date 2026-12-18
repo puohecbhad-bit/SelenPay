@@ -105,11 +105,12 @@
             <option value="5">微信 JSAPI · 5</option>
             <option value="1">支付宝 · 1</option>
           </select></label>
+          <label hidden>CatFK 保证金对应的单笔本金上限（元）<input name="principal_limit" inputmode="decimal" placeholder="留空由平台判断"></label>
           <label>优先级<input name="priority" type="number" required value="0"></label>
           <label>费率（%）<input name="rate" inputmode="decimal" required value="6"></label>
           <label>最低手续费（元）<input name="minimum" inputmode="decimal" required value="0.10"></label>
-          <label>单笔限额（元）<input name="single" inputmode="decimal" required value="0"></label>
-          <label>每日限额（元）<input name="daily" inputmode="decimal" required value="0"></label>
+          <label>单笔实付限额（元）<input name="single" inputmode="decimal" required value="0"></label>
+          <label>每日实付限额（元）<input name="daily" inputmode="decimal" required value="0"></label>
         </div>
       </fieldset>
       <p role="alert" id="formError"></p>

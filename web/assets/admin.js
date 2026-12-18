@@ -259,6 +259,10 @@ function operate(operation, item, trigger) {
 
 function updatePlatformFee() {
   const base = fields.base.value.trim().replace(/\/+$/, '')
+  let cat = false
+  try { cat = /(^|\.)catfk\.com\.?$/i.test(new URL(base).hostname) } catch {}
+  fields.principal_limit.parentElement.hidden = !cat
+  if (!cat) fields.principal_limit.value = ''
   const channel = fields.channel.value
   const fee = state?.fee_defaults?.[base]?.[channel]
   const keep = editing && editing.base === base && editing.channel === channel
@@ -288,8 +292,8 @@ function edit(item) {
       fields.domains.value = item.domains?.join('\n') ?? ''
       for (const box of fields.methods) box.checked = item.methods?.includes(box.value)
     } else {
-      for (const key of ['base', 'goods', 'channel', 'priority', 'rate', 'minimum', 'single', 'daily']) {
-        fields[key].value = item[key]
+      for (const key of ['base', 'goods', 'channel', 'priority', 'rate', 'minimum', 'single', 'daily', 'principal_limit']) {
+        fields[key].value = item[key] ?? ''
       }
     }
   }
@@ -317,7 +321,7 @@ form.onsubmit = event => {
   } else {
     payload.id = editing?.id ?? ''
     payload.priority = fields.priority.valueAsNumber
-    for (const key of ['base', 'token', 'goods', 'channel', 'rate', 'minimum', 'single', 'daily']) {
+    for (const key of ['base', 'token', 'goods', 'channel', 'rate', 'minimum', 'single', 'daily', 'principal_limit']) {
       payload[key] = data.get(key).trim()
     }
   }

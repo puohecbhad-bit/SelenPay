@@ -205,7 +205,7 @@ func (g *Gateway) cloudResources(w http.ResponseWriter, r *http.Request, u cloud
 		if s.ID == "" || strings.Contains(s.Goods, "://") {
 			s.Goods = shopGoodsID(s.Base, s.Goods)
 		}
-		if !supportedShopBase(s.Base) || s.method() == "" {
+		if !supportedShopBase(s.Base) || s.method() == "" || !s.normalizePrincipalLimit() {
 			break
 		}
 		if s.Token != "" {

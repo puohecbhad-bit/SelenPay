@@ -48,13 +48,43 @@ func (s Shop) method() string {
 	}
 	return ""
 }
-func (s Shop) allows(n int64) bool {
+func (s Shop) isCatFK() bool {
 	u, err := url.Parse(s.Base)
 	if err != nil {
 		return false
 	}
 	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
-	return n < 10000 || (host != "catfk.com" && !strings.HasSuffix(host, ".catfk.com"))
+	return host == "catfk.com" || strings.HasSuffix(host, ".catfk.com")
+}
+
+// CatFK supplies the applicable limit, not a universal deposit multiplier.
+// An empty field defers enforcement to the platform. Other platforms ignore it.
+func (s *Shop) normalizePrincipalLimit() bool {
+	if !s.isCatFK() {
+		s.PrincipalLimit = ""
+		return true
+	}
+	s.PrincipalLimit = strings.TrimSpace(s.PrincipalLimit)
+	if s.PrincipalLimit == "" {
+		return true
+	}
+	limit := fen(s.PrincipalLimit)
+	if limit < 0 {
+		return false
+	}
+	if limit == 0 {
+		s.PrincipalLimit = ""
+	} else {
+		s.PrincipalLimit = amount(limit)
+	}
+	return true
+}
+func (s Shop) allows(n int64) bool {
+	if !s.isCatFK() || s.PrincipalLimit == "" {
+		return true
+	}
+	limit := fen(s.PrincipalLimit)
+	return limit == 0 || (limit > 0 && n > 0 && n <= limit)
 }
 
 type metadata struct {
@@ -164,7 +194,7 @@ func (a *adapter) quote(ctx context.Context, s Shop, n int64) (int, string, int6
 	return int(count), code, total, nil
 }
 
-var errCatFKLimit = errors.New("CatFK 单笔本金须低于 100 元，请降低金额或绑定其他可用渠道")
+var errCatFKLimit = errors.New("订单本金超过所选 CatFK 店铺配置的保证金额度，请降低金额或选择其他渠道")
 
 var errUnknown = errors.New("建单结果待核实，请勿重复付款")
 

@@ -103,6 +103,7 @@ func TestCloudShopPlatforms(t *testing.T) {
 	s := f.shop
 	s.ID = ""
 	s.Name = "CatFK"
+	s.PrincipalLimit = "99.99"
 	s.Base = catFKBase
 	s.Channel = "5"
 	for _, bad := range []string{"http://catfk.com/shopApi", "https://catfk.com.invalid/shopApi", "https://catfk.com/shopApi?target=x", "https://catfk.com@other.invalid/shopApi"} {
@@ -124,6 +125,7 @@ func TestCloudShopPlatforms(t *testing.T) {
 	stored, err := readConfig[Shop](db, "shops", s.ID)
 	require.NoError(t, err)
 	require.Equal(t, catFKBase, stored.Base)
+	require.Equal(t, "99.99", stored.PrincipalLimit)
 	plain, err := f.g.openSecret(stored.Token)
 	require.NoError(t, err)
 	require.Equal(t, f.shop.Token, plain)
@@ -141,6 +143,7 @@ func TestCatFKPrincipalRouting(t *testing.T) {
 	cat.ID = "cat"
 	cat.Base = catFKBase
 	cat.Priority = -1
+	cat.PrincipalLimit = "50"
 	cat.Daily = "0"
 	require.True(t, storeConfig(f.g.db, "shops", cat.ID, cat, ""))
 	_, err := f.g.db.Exec("DELETE FROM shops WHERE id=$1", f.shop.ID)
@@ -157,4 +160,31 @@ func TestCatFKPrincipalRouting(t *testing.T) {
 	got, err := f.g.order("trade=$1", o.Trade)
 	require.NoError(t, err)
 	require.Equal(t, "fixture", got.Shop)
+}
+
+func TestCatFKStoreSpecificPrincipalLimit(t *testing.T) {
+	for _, tc := range []struct {
+		base, raw, want string
+		valid           bool
+		max             int64
+	}{
+		{catFKBase, "", "", true, 0}, {catFKBase, "0.00", "", true, 0},
+		{catFKBase, "25", "25.00", true, 2500}, {catFKBase, "500.25", "500.25", true, 50025},
+		{catFKBase, "-1", "", false, 0}, {catFKBase, "0.001", "", false, 0},
+		{cloudShopBase, "25", "", true, 0},
+	} {
+		s := Shop{Base: tc.base, PrincipalLimit: tc.raw, Rate: "2.8", Minimum: "0"}
+		require.Equal(t, tc.valid, s.normalizePrincipalLimit())
+		if !tc.valid {
+			continue
+		}
+		require.Equal(t, tc.want, s.PrincipalLimit)
+		if tc.max == 0 {
+			require.True(t, s.allows(100000))
+			continue
+		}
+		require.True(t, s.allows(tc.max))
+		require.Greater(t, s.ceiling(tc.max), tc.max)
+		require.False(t, s.allows(tc.max+1))
+	}
 }

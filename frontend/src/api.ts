@@ -26,6 +26,7 @@ export interface Shop extends ShopFee {
   priority: number
   enabled: boolean
   has_token?: boolean
+  principal_limit?: string
   single: string
   daily: string
 }

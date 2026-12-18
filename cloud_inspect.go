@@ -106,7 +106,7 @@ func (g *Gateway) inspectShop(w http.ResponseWriter, r *http.Request, u cloudAcc
 		return
 	}
 	var s Shop
-	if json.NewDecoder(r.Body).Decode(&s) != nil || len(s.Token) > 4096 || !supportedShopBase(s.Base) {
+	if json.NewDecoder(r.Body).Decode(&s) != nil || len(s.Token) > 4096 || !supportedShopBase(s.Base) || !s.normalizePrincipalLimit() {
 		respond(w, 400, result{"msg": "请选择支持的平台并检查输入长度"})
 		return
 	}

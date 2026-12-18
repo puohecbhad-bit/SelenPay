@@ -33,7 +33,7 @@ const blankApp: App = {
   enabled: true, fixed: false,
 }
 const limits = [
-  ['single', '单笔限额（元）'], ['daily', '每日限额（元）'],
+  ['single', '单笔实付限额（元）'], ['daily', '每日累计实付限额（元）'],
 ] as const
 
 type Inspection = {
@@ -148,7 +148,6 @@ function ShopFields({ shop, feeDefaults, inspecting, setInspecting }: {
         </select>}
       <small>{base}</small>
       <small>{shop.id ? '已有店铺不能更换平台。如需切换，请新建店铺。' : '切换平台会清空店铺 Token、商品和检测结果。'}</small>
-      {base === catfk && <small>CatFK 单笔本金须低于 ¥100，手续费不计入此限制。</small>}
     </label>
     <div className="merchant-entry">
       <button type="button" className="btn" onClick={() => setMerchant(true)}><Store />打开商家中心</button>
@@ -207,13 +206,19 @@ function ShopFields({ shop, feeDefaults, inspecting, setInspecting }: {
         <small>本次试算仅供参考。平台费率随支付渠道自动匹配，确认后保存。</small>
       </> : <small>未获取到渠道报价，请核对商品或手动配置。</small>}
     </section>}
+    {base === catfk && <label>保证金对应的单笔本金上限（元）
+      <input name="principal_limit" inputMode="decimal" pattern="[0-9]+(\.[0-9]{1,2})?"
+        title="请输入非负金额，最多两位小数" placeholder="可选，留空或填 0 由平台判定"
+        defaultValue={shop.id ? shop.principal_limit ?? '' : ''} />
+      <small>请填写 CatFK 后台显示的最高可收本金，勿直接填写保证金金额。单笔本金可等于上限，手续费不计入。留空或填 0 由平台判定。</small>
+    </label>}
     <div className="grid">
       {limits.map(([field, title]) => <label key={field}>{title}
         <input type="number" min="0" step="0.01" required name={field} defaultValue={shop[field]} />
       </label>)}
       <label>优先级<input required type="number" step="1" name="priority" defaultValue={shop.priority} /></label>
     </div>
-    <p className="muted">限额填 0 表示不限。优先级数字越小越先使用，同值按店铺 ID 排序。每个渠道请分别配置。</p>
+    <p className="muted">实付限额包含手续费，填 0 表示不额外限制。优先级数字越小越先使用，同值按店铺 ID 排序。每个渠道请分别配置。</p>
   </>
 }
 
@@ -342,6 +347,7 @@ function Editor({ item, state, close, refresh }: PageProps & {
           goods: item.id ? read('goods') : productId(base, read('goods')),
           channel: read('channel'), priority: Number(read('priority')),
           rate: keepFee ? item.rate : '', minimum: keepFee ? item.minimum : '',
+          principal_limit: base === catfk ? read('principal_limit') : '',
           daily: read('daily'), single: read('single'),
         })
         close()
@@ -446,7 +452,11 @@ export default function Apps({ state, refresh }: PageProps) {
           <p>{feeText(resource)}</p>
           <small>商品 ID　{resource.goods} · {hasToken(resource) ? '已配置 Token' : '免 Token'}</small>
           {!hasToken(resource) && <p className="muted">探测仅核对商品报价，请在商家中心确认渠道已开通。</p>}
-          {resource.base === catfk && <p className="muted">单笔本金 &lt; ¥100，不含手续费</p>}
+          {resource.base === catfk && <p className="muted">
+            {Number(resource.principal_limit) > 0
+              ? `单笔本金 ≤ ¥${resource.principal_limit}（不含手续费）`
+              : '单笔本金上限由平台判定'}
+          </p>}
         </div>}
         <div className="row">
           <button className="btn" onClick={() => setItem(resource)}><Pencil />编辑</button>
