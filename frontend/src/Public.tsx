@@ -20,7 +20,7 @@ function Home() {
       <div className="landing-text">
         <h1>支付接入中间件，<br />连接易支付。</h1>
         <p>SelenPay Cloud 是支付接入与回调中间件。<br />连接数字发或 CatFK，跟踪订单回调，不经手商户资金。</p>
-        <p className="landing-notice">由个人独立运营。SelenPay Cloud 与数字发、云猫寄售（CatFK）不存在隶属、代理、合作、授权或官方背书关系，仅提供技术接入。SelenPay Cloud 不提供、不代办、不具备结算、分账、提现、资金托管或代收资质。商户款项由商户配置的平台和相关渠道按其规则直接处理。</p>
+        <p className="landing-notice">由个人独立运营。SelenPay Cloud 与数字发、云猫寄售（CatFK）不存在隶属、代理、合作、授权、官方运营或背书关系，仅提供对这些第三方店铺接口的技术接入中间件。运营方不具备且不提供结算、分账、提现、资金托管或代收资质，资金不经过 SelenPay Cloud。</p>
         <div className="row">
           <a className="btn primary" href="/register">开始接入 <ArrowRight /></a>
           <a className="btn" href="/docs"><BookOpen />接入文档</a>
@@ -169,7 +169,7 @@ function Example() {
 function Docs() {
   return <Reader title="易支付 V1 接入文档"
     intro="从连接第一家店铺到验收第一笔订单。已有易支付客户端可直接配置网关，自己开发的服务端可运行 Python 示例。"
-    contents={[['start', '注册与开店'], ['domains', '域名与应用'], ['amount', '分流、费用与限额'],
+    contents={[['start', '注册与开店'], ['gateway', 'AI Gateway 接入范本'], ['domains', '域名与应用'], ['amount', '分流、费用与限额'],
       ['api', '下单接口'], ['query', '查询接口'], ['sign', '签名与幂等'], ['notify', '回调与对账'],
       ['example', 'Python 示例'], ['checklist', '上线验收'], ['troubleshooting', '常见故障']]}>
     <section id="start" className="card stack">
@@ -187,8 +187,48 @@ function Docs() {
       </ol>
       <p>在<a href="/dashboard/billing">套餐与用量</a>核对资源额度。停用的应用和店铺仍占用配置名额。套餐周期与 UTC+8 自然月的订单计数分别计算。</p>
     </section>
+    <section id="gateway" className="stack">
+      <h2>02　AI Gateway 接入范本</h2>
+      <p>本节是一个抽象的商户业务系统范本，名称可替换为你的 AI Gateway 或其他业务服务。SelenPay Cloud 只作为金额与支付状态中间件，负责创建支付订单、生成收银台、查询状态和发送回调。它不生成、不校验、不保存兑换码，也不管理 AI Gateway 的余额、用户额度、发货或退款。</p>
+      <p>AI Gateway 负责识别业务用户、创建唯一充值单、维护余额或额度账本、决定发货和履约。建议使用 <code>param</code> 传业务用户 ID 或充值档位，使用 <code>out_trade_no</code> 传 AI Gateway 自己生成的唯一充值单号。不要把密码、Token 或银行卡信息放进这些字段。</p>
+      <h3>金额与字段映射</h3>
+      <div className="table-wrap"><table><thead><tr><th>AI Gateway 字段</th><th>SelenPay 请求</th><th>含义</th></tr></thead><tbody>
+        <tr><td>业务充值本金</td><td><code>money=10.00</code></td><td>AI Gateway 要增加的业务金额。SelenPay 用它作为商户本金。</td></tr>
+        <tr><td>唯一充值单号</td><td><code>out_trade_no=gw_...</code></td><td>AI Gateway 唯一键，重复请求必须复用同一单号和相同业务字段。</td></tr>
+        <tr><td>业务用户或档位</td><td><code>param=user_123:pro</code></td><td>原样透传，回调和查单时比对。它不是 SelenPay 的用户或账本字段。</td></tr>
+        <tr><td>支付方式</td><td><code>type=wxpay</code> / <code>alipay</code></td><td>与应用启用的支付方式匹配。</td></tr>
+        <tr><td>回调地址</td><td><code>notify_url=https://gateway.example/notify</code></td><td>AI Gateway 的服务端 HTTPS 回调地址，必须先验证域名。</td></tr>
+      </tbody></table></div>
+      <p>示例流程是：AI Gateway 业务本金 ¥10 → 发送 <code>money=10.00</code> → 上游数字发可能按渠道收取费用并返回 <code>pay_amount=10.60</code> → SelenPay Cloud 回调实际 V1 字段中的 <code>money=10.00</code>。当前回调格式不提供 <code>pay_amount</code> 字段，不能把它写成回调字段或假定回调包含实付额。需要实付和费用时，AI Gateway 以建单响应中的 <code>fee</code>、<code>pay_amount</code> 保存值及服务端 <code>api.php?act=order</code> 查询结果核对。</p>
+      <h3>标准流程</h3>
+      <ol>
+        <li>AI Gateway 在自己的数据库创建状态为 <code>pending</code> 的充值单，生成唯一 <code>out_trade_no</code>，记录业务用户 ID、充值档位、期望本金 ¥10 和 <code>param</code>。</li>
+        <li>AI Gateway 服务端签名请求并调用 <code>/mapi.php</code> 或使用 <code>/submit.php</code> 页面跳转。保存返回的 <code>trade_no</code>、<code>money</code>、<code>fee</code>、<code>pay_amount</code> 和 <code>payurl</code>。仅把 payurl 交给当前用户。</li>
+        <li>付款后，AI Gateway 的回调处理器验签，再使用服务端密钥调用 <code>/api.php</code> 的 <code>act=order</code> 主动查单。比对 PID、<code>trade_no</code>、<code>out_trade_no</code>、<code>type</code>、<code>money</code>、<code>param</code> 和已付款状态。回调本身没有 <code>pay_amount</code>，不要从回调猜测实付。</li>
+        <li>通过所有核对后，在一个数据库事务中以 <code>out_trade_no</code> 为唯一键写入充值结果并增加业务用户 ¥10 余额或额度。该账本、余额变化和履约任务完全属于 AI Gateway。</li>
+        <li>事务提交成功后返回纯文本 <code>success</code>。对重复回调，如果相同充值单已完成，直接返回 success 且不重复增加余额。查单失败、金额不一致或状态待核实时返回非 2xx，等待 SelenPay 重试。</li>
+      </ol>
+      <h3>AI Gateway 内部事件示例</h3>
+      <p>下面是 AI Gateway 可以自行生成的内部 JSON 事件。它不是 SelenPay Cloud 的回调格式，也不会由 SelenPay 发送。</p>
+      <pre><code>{`{
+  "event": "credit.recharge.confirmed",
+  "source": "ai-gateway",
+  "user_id": "user_123",
+  "out_trade_no": "gw_20261219_000001",
+  "trade_no": "20261219123456abcdef",
+  "param": "user_123:pro",
+  "principal": "10.00",
+  "pay_amount": "10.60",
+  "fee": "0.60",
+  "currency": "CNY",
+  "status": "confirmed",
+  "occurred_at": "2026-12-19T12:34:56+08:00"
+}`}</code></pre>
+      <h3>异常与结果页面</h3>
+      <p>金额不一致时停止增加余额，保留原始回调和查单结果，标记 <code>manual_review</code> 并联系商户或运营方核对。重复通知、迟到付款和待核实订单都按充值单号维持状态机，不换号重下、不重复付款。AI Gateway 的充值结果页向用户展示自己的充值单号、SelenPay <code>trade_no</code>、本金、已知渠道费用和当前状态。浏览器返回只用于展示，最终结果以服务端查单和回调为准。</p>
+    </section>
     <section id="domains" className="stack">
-      <h2>02　验证域名并创建应用</h2>
+      <h2>03　验证域名并创建应用</h2>
       <ol>
         <li>在<a href="/dashboard/apps">应用管理</a>新建应用，选择至少一种支付方式并绑定本账户下匹配的店铺。一个应用可同时绑定两种平台。</li>
         <li>输入精确主机名，例如 <code>pay.example.com</code>，点击“验证域名”。每个主机名单独验证，不带协议、通配符、端口、路径或末尾的点。云端接受最长 243 个字符的 ASCII 域名。</li>
