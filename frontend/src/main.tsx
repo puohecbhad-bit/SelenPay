@@ -7,7 +7,7 @@ import {
 } from 'lucide-react'
 import './global.css'
 import { api, type PageProps, type State } from './api'
-import { Brand, statuses } from './ui'
+import { Brand, CharacterMoon, statuses } from './ui'
 import Public from './Public'
 import Apps from './Apps'
 import Orders from './Orders'
@@ -83,7 +83,7 @@ function Overview({ state }: PageProps) {
   const { stats, orders } = state
   return <div className="stack">
     <section className="card sp-hero">
-      <div className="sp-eclipse" aria-hidden="true"><i /><i /><i /></div>
+      <CharacterMoon />
       <div className="row"><CircleDollarSign />今日收款金额</div>
       <strong><small>¥</small> {stats.total}</strong>
       <div className="sp-metrics">

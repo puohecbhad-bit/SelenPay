@@ -1,5 +1,16 @@
-import { useState } from 'react'
+import { createElement, useEffect, useState } from 'react'
 import { Check, Copy, Moon } from 'lucide-react'
+
+export function CharacterMoon() {
+  useEffect(() => {
+    if (customElements.get('selen-moon') || document.querySelector('script[src="/assets/moon.js"]')) return
+    const script = document.createElement('script')
+    script.type = 'module'
+    script.src = '/assets/moon.js'
+    document.head.append(script)
+  }, [])
+  return createElement('selen-moon', { 'aria-hidden': true })
+}
 
 export function Brand() {
   return <a className="sp-brand" href="/"><Moon fill="currentColor" />SelenPay <span>Cloud</span></a>

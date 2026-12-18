@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { ArrowRight, BookOpen, CodeXml, Layers, Radio, Sparkles } from 'lucide-react'
+import { ArrowRight, BookOpen, CodeXml, Layers, Radio } from 'lucide-react'
 import { api } from './api'
-import { Brand, CopyValue } from './ui'
+import { Brand, CharacterMoon, CopyValue } from './ui'
 import './public.css'
 
 const path = location.pathname.replace(/\/+$/, '')
@@ -13,19 +13,16 @@ const titles: Record<string, string> = {
 function Home() {
   return <>
     <section className="landing">
-      <div className="landing-art" aria-hidden="true">
-        <div className="sp-eclipse"><i /><i /><i /></div>
-        <Sparkles /><Sparkles /><Sparkles />
-      </div>
       <div className="landing-text">
-        <span className="badge"><span />邀请测试中</span>
-        <h1>数字发收款，<br /><em>接入易支付。</em></h1>
+        <span className="badge">邀请测试中</span>
+        <h1>数字发收款，<br />接入易支付。</h1>
         <p>把数字发店铺连接到支持易支付 V1 的应用。<br />统一管理微信与支付宝订单，跟踪每一次支付回调。</p>
         <div className="row">
           <a className="btn primary" href="/register">开始接入 <ArrowRight /></a>
           <a className="btn" href="/docs"><BookOpen />接入文档</a>
         </div>
       </div>
+      <CharacterMoon />
     </section>
     <section className="landing-features">
       <article><CodeXml /><h2>易支付 V1</h2><p>支持页面跳转和原生下单，保留现有商户端的接入方式。</p></article>
@@ -184,7 +181,7 @@ export default function Public() {
       <a href="/docs">文档</a>
       <a className="btn" href={path === '/login' ? '/register' : '/login'}>{path === '/login' ? '注册' : '登录'}</a>
     </nav></header>
-    <main>{!path ? <Home /> : path === '/docs' ? <Docs /> : titles[path] ? <Auth />
+    <main>{!path ? <Home /> : path === '/docs' ? <Docs /> : titles[path] ? <div className="auth-layout"><CharacterMoon /><Auth /></div>
       : <div className="sp-center">页面不存在<a href="/">返回首页</a></div>}</main>
     <footer className="sp-between muted"><span>SelenPay Cloud</span><a href="/dashboard">控制台 <ArrowRight /></a></footer>
   </div>
