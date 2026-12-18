@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/crypto/bcrypt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -31,7 +32,7 @@ func TestCloudWorkspaceLifecycle(t *testing.T) {
 			method = "GET"
 		}
 		raw := encode(body)
-		if path == "/cloud/register" || path == "/cloud/login" {
+		if path == "/cloud/verify" || path == "/cloud/login" {
 			raw = withProof(t, db, raw)
 		}
 		req := httptest.NewRequest(method, g.origin+path, strings.NewReader(raw))
@@ -58,14 +59,20 @@ func TestCloudWorkspaceLifecycle(t *testing.T) {
 	_, admin := run(nil, "/admin/login", result{"token": g.adminToken}, 200)
 	codes, _ := run(admin, "/admin/code", result{"plan": "starter", "days": 30, "count": 2, "valid_days": 1}, 200)
 	email := secret(8) + "@example.test"
-	user := result{"email": email, "code": codes["codes"].([]any)[0], "password": secret(15)}
-	run(nil, "/cloud/register", user, 200)
-	_, a := run(nil, "/cloud/login", user, 200)
-	user["email"] = secret(8) + "@example.test"
-	run(nil, "/cloud/register", user, 400)
-	user["code"] = codes["codes"].([]any)[1]
-	run(nil, "/cloud/register", user, 200)
-	_, b := run(nil, "/cloud/login", user, 200)
+	signup := func(email string) *http.Cookie {
+		pass := secret(15)
+		hash, e := bcrypt.GenerateFromPassword([]byte(pass), bcrypt.MinCost)
+		require.NoError(t, e)
+		code := secret(16)
+		_, e = db.Exec("INSERT INTO cloud_challenges VALUES($1,'verify',$2,$3,$4)", email, authDigest(code), encode(registrationProof{PasswordHash: string(hash)}), time.Now().Unix()+900)
+		require.NoError(t, e)
+		run(nil, "/cloud/verify", result{"email": email, "code": code}, 200)
+		_, cookie := run(nil, "/cloud/login", result{"email": email, "password": pass}, 200)
+		return cookie
+	}
+	a, b := signup(email), signup(secret(8)+"@example.test")
+	run(a, "/cloud/redeem", result{"code": codes["codes"].([]any)[0]}, 200)
+	run(b, "/cloud/redeem", result{"code": codes["codes"].([]any)[0]}, 400)
 	state, _ := run(a, "/cloud/state", nil, 200)
 	require.Equal(t, "starter", state["plan"])
 	run(a, "/admin/cloud", nil, 401)

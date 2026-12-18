@@ -54,13 +54,17 @@ func TestCloudAuthLifecycle(t *testing.T) {
 	if !strings.Contains(call("config", "", 200).Body.String(), `"email_enabled":false`) {
 		t.Fatal("SMTP enabled")
 	}
-	call("register", login, 400)
-	call("register", `{"email":"a@example.com","password":"long password","code":"bad"}`, 400)
-	w := call("register", `{"email":"a@example.com","password":"long password","code":"invite"}`, 200)
+	call("register", login, 503)
+	call("register", `{"email":"a@example.com","password":"long password","code":"invite"}`, 503)
+	pass, err := bcrypt.GenerateFromPassword([]byte("long password"), bcrypt.MinCost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec("INSERT INTO cloud_challenges VALUES('a@example.com','verify',$1,$2,$3)", authDigest("first"), encode(registrationProof{PasswordHash: string(pass)}), time.Now().Unix()+60)
+	w := call("verify", `{"email":"a@example.com","code":"first"}`, 200)
 	if len(w.Result().Cookies()) != 0 {
 		t.Fatal("unexpected session")
 	}
-	call("register", `{"email":"b@example.com","password":"long password","code":"invite"}`, 400)
 	var uid, hash, digest string
 	if err = db.QueryRow("SELECT id,password FROM cloud_users WHERE email='a@example.com'").Scan(&uid, &hash); err != nil || bcrypt.CompareHashAndPassword([]byte(hash), []byte("long password")) != nil {
 		t.Fatal("password storage", err)

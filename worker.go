@@ -121,6 +121,9 @@ func (g *Gateway) confirm(ctx context.Context, o *Order) error {
 
 func (g *Gateway) process(ctx context.Context, o Order) error {
 	now := time.Now().Unix()
+	if o.PID == subscriptionPID && o.State == "paid" {
+		return nil
+	}
 	if o.State == "creating" {
 		if now < o.Due {
 			return errUnknown

@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
-  ArrowUpRight, BookOpen, Boxes, Check, CircleDollarSign, CreditCard,
+  ArrowUpRight, BookOpen, Boxes, CircleDollarSign, CreditCard,
   LayoutDashboard, LogOut, ReceiptText, RefreshCw, Settings,
   Store, Webhook, type LucideIcon,
 } from 'lucide-react'
@@ -11,6 +11,7 @@ import { Brand, CharacterMoon, statuses } from './ui'
 import Public from './Public'
 import Apps from './Apps'
 import Orders from './Orders'
+import Subscription, { plans } from './Subscription'
 
 const routes = [
   ['', '概览', LayoutDashboard, Overview],
@@ -21,13 +22,6 @@ const routes = [
   ['/billing', '套餐与用量', CreditCard, Billing],
   ['/settings', '账户设置', Settings, Account],
 ] as const
-
-const plans = [
-  { id: 'free', name: 'Free', quota: 30, apps: 1, shops: 1 },
-  { id: 'starter', name: 'Starter', quota: 1000, apps: 3, shops: 2 },
-  { id: 'pro', name: 'Pro', quota: 10000, apps: 10, shops: 10 },
-  { id: 'business', name: 'Business', quota: 50000, apps: 50, shops: 30 },
-]
 
 const pathname = location.pathname.replace(/\/+$/, '')
 const current = routes.find(([suffix]) => pathname === `/dashboard${suffix}`)
@@ -112,52 +106,8 @@ function Overview({ state }: PageProps) {
   </div>
 }
 
-function Billing({ state, refresh }: PageProps) {
-  const [code, setCode] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [success, setSuccess] = useState('')
-  const [error, setError] = useState('')
-  async function redeem(event: FormEvent) {
-    event.preventDefault()
-    if (!code.trim() || busy) return
-    setBusy(true)
-    setError('')
-    setSuccess('')
-    try {
-      const result = await api('/cloud/redeem', { code: code.trim() })
-      setCode('')
-      setSuccess(result.msg || '兑换成功')
-      await refresh()
-    } catch (error) {
-      setError(message(error))
-    } finally {
-      setBusy(false)
-    }
-  }
-  return <div className="stack">
-    <div className="sp-columns">
-      <form className="card stack sp-redeem" onSubmit={redeem}>
-        <h2>兑换套餐</h2>
-        <p className="muted">邀请测试期间，请向管理员获取兑换码。暂不支持在线购买。</p>
-        <label>兑换码<input required autoComplete="off" disabled={busy} value={code}
-          onChange={event => setCode(event.target.value)} placeholder="输入套餐兑换码" /></label>
-        <button className="btn primary" disabled={!code.trim() || busy}>{busy ? '兑换中…' : '确认兑换'}</button>
-        {success && <div role="status">{success}</div>}
-        {error && <div role="alert">{error}</div>}
-      </form>
-      <Usage state={state} />
-    </div>
-    <section className="card stack">
-      <h2>套餐对比</h2>
-      <div className="table-wrap"><table>
-        <thead><tr><th>套餐</th><th>订单额度</th><th>应用上限</th><th>店铺上限</th></tr></thead>
-        <tbody>{plans.map(plan => <tr key={plan.id}>
-          <td>{plan.name} {plan.id === state.plan && <span className="badge"><Check />当前</span>}</td>
-          <td>{plan.quota.toLocaleString()}</td><td>{plan.apps}</td><td>{plan.shops}</td>
-        </tr>)}</tbody>
-      </table></div>
-    </section>
-  </div>
+function Billing(props: PageProps) {
+  return <Subscription {...props}><Usage state={props.state} /></Subscription>
 }
 
 function Account({ state }: PageProps) {

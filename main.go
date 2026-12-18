@@ -70,12 +70,15 @@ func (g *Gateway) checkout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	back := ""
+	if o.PID == subscriptionPID && o.State == "paid" {
+		back = g.origin + "/dashboard/billing"
+	}
 	if o.State == "paid" && o.ReturnURL != "" {
 		if m, err := g.paymentMerchant(o.PID); err == nil && allowedURL(o.ReturnURL, m) {
 			back = o.signedURL(o.ReturnURL, m.Key)
 		}
 	}
-	respond(w, 200, result{"name": o.Name, "trade_no": o.Trade, "out_trade_no": o.Out, "money": o.Money, "pay_amount": o.Pay, "fee": o.Fee, "type": o.Type, "state": o.State, "qr": o.QR != "", "checkout": o.Checkout, "return_url": back, "expires": expires})
+	respond(w, 200, result{"subscription": o.PID == subscriptionPID, "name": o.Name, "trade_no": o.Trade, "out_trade_no": o.Out, "money": o.Money, "pay_amount": o.Pay, "fee": o.Fee, "type": o.Type, "state": o.State, "qr": o.QR != "", "checkout": o.Checkout, "return_url": back, "expires": expires})
 }
 
 func (g *Gateway) handler() http.Handler {

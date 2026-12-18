@@ -79,8 +79,18 @@ func (g *Gateway) save(o *Order) error {
 		return err
 	}
 	defer tx.Rollback()
+	if o.PID == subscriptionPID {
+		o.Due = 0
+		o.Notify = "internal"
+	}
 	if err = saveOrder(tx, o); err != nil {
 		return err
+	}
+	if o.PID == subscriptionPID {
+		if err = grantSubscription(tx, *o); err != nil {
+			return err
+		}
+		return tx.Commit()
 	}
 	if _, err = tx.Exec("UPDATE cloud_meter SET paid=$1 WHERE trade=$2 AND paid=0", o.PaidAt, o.Trade); err != nil {
 		return err

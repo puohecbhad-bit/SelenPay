@@ -1,0 +1,21 @@
+.subscription .plan-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px }
+.subscription .plan-option {
+  display:flex; flex-direction:column; gap:4px; align-items:stretch; text-align:left;
+  background:var(--bg); border:1px solid var(--line); border-radius:5px;
+  padding:clamp(12px,1.4vw,20px); cursor:pointer; opacity:1;
+}
+.subscription .plan-option:disabled { cursor:default }
+.subscription .plan-option:hover:enabled { border-color:#888 }
+.subscription .plan-option .sp-between { min-height:26px; gap:5px }
+.subscription .plan-option strong { font-size:26px; margin:8px 0 }
+.subscription [aria-pressed=true] { border-color:white; background:#171717 }
+.subscription .btn[aria-pressed=true]::before { content:"✓" }
+.subscription summary { cursor:pointer; font-weight:550 }
+.subscription .sp-redeem { margin-top:16px; max-width:440px }
+.subscription .sp-columns section { overflow-wrap:anywhere }
+@media(max-width:920px) {
+  .subscription .plan-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px }
+  .subscription .plan-option strong { margin:4px 0; font-size:22px }
+  .subscription .plan-option small { font-size:13px }
+  .subscription .plan-option .sp-between { min-height:48px; flex-direction:column; align-items:start; justify-content:start; gap:0 }
+}

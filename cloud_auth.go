@@ -148,7 +148,7 @@ func (g *Gateway) cloudAuth(w http.ResponseWriter, r *http.Request) {
 	m := cloudMailer()
 	op := strings.TrimPrefix(r.URL.Path, "/cloud/")
 	if op == "config" {
-		respond(w, 200, result{"email_enabled": m.enabled(), "invite_required": true, "cap_enabled": true})
+		respond(w, 200, result{"email_enabled": m.enabled(), "invite_required": false, "cap_enabled": true})
 		return
 	}
 	cookie := func(token string, age int) {
@@ -251,8 +251,8 @@ func (g *Gateway) cloudAuth(w http.ResponseWriter, r *http.Request) {
 		reply(200, "如邮箱已注册，请查收重置码")
 		return
 	case "register", "reset":
-		if op == "register" && code == "" {
-			reply(400, "请输入激活码")
+		if op == "register" && !m.enabled() {
+			reply(503, "邮箱验证暂不可用，请稍后注册")
 			return
 		}
 		if utf8.RuneCountInString(in.Password) < 12 || len(in.Password) > 72 {
@@ -265,18 +265,12 @@ func (g *Gateway) cloudAuth(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		hash = string(b)
-		if op == "register" && m.enabled() {
-			inviteDigest = billingDigest(code)
-			var valid int
-			if g.db.QueryRow("SELECT 1 FROM cloud_codes WHERE digest=$1 AND valid_until>$2 AND used_by IS NULL", inviteDigest, now).Scan(&valid) != nil {
-				reply(400, "激活码无效或已过期")
-				return
-			}
-			if !g.authAllow("invite/"+inviteDigest, 4, now) {
+		if op == "register" {
+			if !g.authAllow("registration/"+ip, 12, now) || !g.authAllow("outgoing-registration", 200, now) {
 				reply(429, "发送过于频繁，请稍后重试")
 				return
 			}
-			if g.issueChallenge(m, email, "verify", encode(registrationProof{hash, inviteDigest})) != nil {
+			if g.issueChallenge(m, email, "verify", encode(registrationProof{PasswordHash: hash})) != nil {
 				fail()
 				return
 			}
@@ -325,7 +319,7 @@ func (g *Gateway) cloudAuth(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var pending registrationProof
-		if json.Unmarshal([]byte(payload), &pending) != nil || pending.PasswordHash == "" || pending.InviteDigest == "" {
+		if json.Unmarshal([]byte(payload), &pending) != nil || pending.PasswordHash == "" {
 			reply(400, "请重新注册")
 			return
 		}
@@ -341,12 +335,12 @@ func (g *Gateway) cloudAuth(w http.ResponseWriter, r *http.Request) {
 		reply(409, "邮箱已注册")
 		return
 	}
-	if op == "register" {
-		inviteDigest = billingDigest(code)
-	}
-	if redeemDigest(tx, uid, inviteDigest) != nil {
-		reply(400, "激活码无效或已过期")
-		return
+	// Honour invitations already in flight before the open registration rollout.
+	if inviteDigest != "" {
+		if err = redeemDigest(tx, uid, inviteDigest); err != nil {
+			reply(400, "旧激活码已失效，请重新注册")
+			return
+		}
 	}
 	if tx.Commit() != nil {
 		fail()

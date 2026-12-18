@@ -15,7 +15,6 @@ function Home() {
   return <>
     <section className="landing">
       <div className="landing-text">
-        <span className="badge">邀请测试中</span>
         <h1>多平台收款，<br />接入易支付。</h1>
         <p>将数字发或 CatFK 店铺接入易支付 V1 应用。<br />统一管理微信与支付宝订单，跟踪每一次支付回调。</p>
         <div className="row">
@@ -48,6 +47,7 @@ function AuthForm({ path, email: address, msg, advance }: {
   const register = path === '/register'
   const forgot = path === '/forgot'
   const login = path === '/login'
+  const needsCode = path === '/verify' || path === '/reset'
   const [emailEnabled, setEmailEnabled] = useState<boolean>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -62,13 +62,13 @@ function AuthForm({ path, email: address, msg, advance }: {
   }, [register, forgot])
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (busy || !token) return
+    if (busy || !token || (register && !emailEnabled)) return
     const form = new FormData(event.currentTarget)
     const email = String(form.get('email')).trim()
-    const code = String(form.get('code') || '').trim()
+    const code = needsCode ? String(form.get('code') || '').trim() : undefined
     const password = String(form.get('password') || '')
-    if (!login && !forgot && !code) {
-      setError(register ? '请输入邀请码' : '请输入邮件中的验证码')
+    if (needsCode && !code) {
+      setError('请输入邮件中的验证码')
       return
     }
     if ((register || path === '/reset') && ([...password].length < 12 || new TextEncoder().encode(password).length > 72)) {
@@ -86,7 +86,7 @@ function AuthForm({ path, email: address, msg, advance }: {
         location.replace('/dashboard')
         return
       }
-      const url = forgot ? '/reset' : register && emailEnabled ? '/verify' : '/login'
+      const url = forgot ? '/reset' : register ? '/verify' : '/login'
       advance(url, email, result.msg)
     } catch (error) {
       setToken('')
@@ -101,16 +101,17 @@ function AuthForm({ path, email: address, msg, advance }: {
     <h1>{titles[path]}</h1>
     {msg && !error && <p role="status">{msg}</p>}
     {waiting ? error ? <a href={path}>重试</a> : <span>加载中…</span>
+      : register && !emailEnabled ? <p>邮件服务未开启，暂时无法注册。请稍后再试。</p>
       : forgot && !emailEnabled ? <p>邮件服务未开启，请联系管理员协助找回账户。</p>
       : <form onSubmit={submit} className="stack">
         <label>邮箱<input required type="email" name="email" defaultValue={address} autoComplete="email" placeholder="name@example.com" /></label>
         {!forgot && path !== '/verify' && <label>{path === '/reset' ? '新密码' : '密码'}
           <input required type="password" name="password" minLength={12} autoComplete={login ? 'current-password' : 'new-password'} placeholder="至少 12 个字符" />
         </label>}
-        {!login && !forgot && <label>
-          {register ? '邀请码' : path === '/verify' ? '邮箱验证码' : '重置码'}
-          <input name="code" required pattern=".*\S.*" autoComplete={register ? 'off' : 'one-time-code'} defaultValue={params.get('code') || ''} />
-          {register && <small>请向管理员获取邀请码。{emailEnabled && '提交后请查收邮箱验证码。'}</small>}
+        {register && <small>提交后，请使用发送到该邮箱的验证码完成注册。</small>}
+        {needsCode && <label>
+          {path === '/verify' ? '邮箱验证码' : '重置码'}
+          <input name="code" required pattern=".*\S.*" autoComplete="one-time-code" defaultValue={params.get('code') || ''} />
         </label>}
         <Cap key={attempt} onToken={setToken} />
         <button className="btn primary" disabled={busy || !token}>{busy ? '提交中…' : forgot ? '发送重置码' : titles[path]} <ArrowRight /></button>

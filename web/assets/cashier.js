@@ -62,7 +62,10 @@ function render() {
   byId('trade').textContent = order.trade_no || '—'
   if (state !== 'pending' || !order.pay_amount) {
     hideActions()
-    if (state === 'paid') showLink(order.return_url, '返回商户')
+    if (state === 'paid') {
+      if (order.subscription) byId('note').textContent = '付款已确认，套餐已生效。'
+      showLink(order.return_url, order.subscription ? '返回套餐与用量' : '返回商户')
+    }
     if (state === 'pending') byId('note').textContent = '正在核实实付金额，请稍候。'
     return
   }

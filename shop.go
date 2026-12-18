@@ -239,7 +239,6 @@ func (g *Gateway) create(ctx context.Context, o Order) (Order, error) {
 		}
 		eligible = true
 		// Validate the live bulk quote before reserving capacity.
-		ceiling := s.ceiling(n)
 		if limit := fen(s.Single); limit > 0 && n > limit {
 			continue
 		}
@@ -262,54 +261,66 @@ func (g *Gateway) create(ctx context.Context, o Order) (Order, error) {
 			}
 			continue
 		}
-		// From this point, finish persistence even if the merchant disconnects.
-		order, err := a.client.CreateOrder(context.WithoutCancel(ctx), sz.OrderRequest{GoodsKey: s.Goods, Quantity: count, ChannelId: s.Channel, Contact: o.Trade + "@example.com"})
-		var denied *sz.Error
-		if errors.As(err, &denied) && denied.OrderChannelDisabled() {
-			res, e := g.db.Exec("DELETE FROM orders WHERE trade=$1 AND revision=0", o.Trade)
-			if e != nil {
-				return o, errUnknown
-			}
-			if rows, _ := res.RowsAffected(); rows != 1 {
-				return o, errUnknown
-			}
+		submitted, e := g.submitQuote(ctx, o, s, a, count, code, quoted)
+		if errors.Is(e, errDisabledChannel) {
 			continue
 		}
-		o.Upstream = order.TradeNo
-		total := upstreamFen(order.TotalAmount.Decimal())
-		target, parseErr := url.Parse(order.PayUrl)
-		base, _ := url.Parse(s.Base)
-		o.State = "unknown"
-		o.Due = 0
-		if err == nil && strings.TrimSpace(o.Upstream) != "" && (total == n || total == ceiling) {
-			o.Pay = amount(total)
-			o.Confirmed = o.Pay
-			o.Fee = amount(total - n)
-			o.Due = time.Now().Unix() + 3
-			if parseErr == nil && target.User == nil && target.Scheme == "https" && strings.EqualFold(target.Host, base.Host) {
-				o.State = "pending"
-				o.Checkout = order.PayUrl
-			}
-		}
-		if err := g.freeze(&o, s, quoted); err != nil {
-			return o, errUnknown
-		}
-		if o.State != "pending" {
-			return o, errUnknown
-		}
-		qrCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
-		defer cancel()
-		if content, _, err := a.client.CheckoutQR(qrCtx, o.Checkout, code); err == nil && content != "" {
-			o.QR = content
-			// A worker may have advanced the revision while extracting the QR.
-			if err := g.save(&o); err != nil {
-				return g.existing(o)
-			}
-		}
-		return o, nil
+		return submitted, e
 	}
 	if overLimit && !eligible {
 		return o, errCatFKLimit
 	}
 	return o, errors.New("无可用渠道，请检查商品单价、库存、限额和店铺配置")
+}
+
+var errDisabledChannel = errors.New("disabled payment channel")
+
+func (g *Gateway) submitQuote(ctx context.Context, o Order, s Shop, a *adapter, count int, code string, quoted int64) (Order, error) {
+	n := fen(o.Money)
+	ceiling := s.ceiling(n)
+	// From this point, finish persistence even if the merchant disconnects.
+	order, err := a.client.CreateOrder(context.WithoutCancel(ctx), sz.OrderRequest{GoodsKey: s.Goods, Quantity: count, ChannelId: s.Channel, Contact: o.Trade + "@example.com"})
+	var denied *sz.Error
+	if errors.As(err, &denied) && denied.OrderChannelDisabled() {
+		res, e := g.db.Exec("DELETE FROM orders WHERE trade=$1 AND revision=0", o.Trade)
+		if e != nil {
+			return o, errUnknown
+		}
+		if rows, _ := res.RowsAffected(); rows != 1 {
+			return o, errUnknown
+		}
+		return o, errDisabledChannel
+	}
+	o.Upstream = order.TradeNo
+	total := upstreamFen(order.TotalAmount.Decimal())
+	target, parseErr := url.Parse(order.PayUrl)
+	base, _ := url.Parse(s.Base)
+	o.State = "unknown"
+	o.Due = 0
+	if err == nil && strings.TrimSpace(o.Upstream) != "" && ((o.PID == subscriptionPID && total == quoted) || (o.PID != subscriptionPID && (total == n || total == ceiling))) {
+		o.Pay = amount(total)
+		o.Confirmed = o.Pay
+		o.Fee = amount(total - n)
+		o.Due = time.Now().Unix() + 3
+		if parseErr == nil && target.User == nil && target.Scheme == "https" && strings.EqualFold(target.Host, base.Host) {
+			o.State = "pending"
+			o.Checkout = order.PayUrl
+		}
+	}
+	if err := g.freeze(&o, s, quoted); err != nil {
+		return o, errUnknown
+	}
+	if o.State != "pending" {
+		return o, errUnknown
+	}
+	qrCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	if content, _, err := a.client.CheckoutQR(qrCtx, o.Checkout, code); err == nil && content != "" {
+		o.QR = content
+		// A worker may have advanced the revision while extracting the QR.
+		if err := g.save(&o); err != nil {
+			return g.existing(o)
+		}
+	}
+	return o, nil
 }

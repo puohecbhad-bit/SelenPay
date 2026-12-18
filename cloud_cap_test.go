@@ -63,7 +63,7 @@ func TestCapAndMail(t *testing.T) {
 	}
 	_, err = db.Exec("INSERT INTO cloud_codes(digest,plan,days,valid_until) VALUES($1,'starter',30,$2)", billingDigest("invite"), time.Now().Unix()+3600)
 	require.NoError(t, err)
-	body := result{"email": "tester@example.test", "password": "this is a test", "code": "invite"}
+	body := result{"email": "tester@example.test", "password": "this is a test"}
 	for _, op := range []string{"register", "verify", "login", "forgot", "reset"} {
 		postAuth(op, encode(body), 400)
 	}
@@ -77,6 +77,9 @@ func TestCapAndMail(t *testing.T) {
 	require.Equal(t, 1, n)
 	body["code"] = lastCode
 	postAuth("verify", withProof(t, db, encode(body)), 200)
+	var plan string
+	require.NoError(t, db.QueryRow("SELECT plan FROM cloud_users WHERE email=$1", body["email"]).Scan(&plan))
+	require.Equal(t, "free", plan)
 	postAuth("verify", withProof(t, db, encode(body)), 400)
 	postAuth("forgot", withProof(t, db, encode(body)), 200)
 	require.Equal(t, 2, sends)
