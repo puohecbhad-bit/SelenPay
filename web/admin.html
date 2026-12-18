@@ -8,6 +8,7 @@
   <title>网关管理 · SelenPay</title>
   <link rel="icon" href="/assets/moon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/assets/style.css">
+  <link rel="stylesheet" href="/assets/billing.css">
   <script type="module" src="/assets/moon.js"></script>
   <script type="module" src="/assets/admin.js"></script>
 </head>
@@ -40,6 +41,7 @@
         <button data-view="shops">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12v9h16v-9M2 9l3-6h14l3 6a3.35 3.35 0 0 1-6.67 0 3.35 3.35 0 0 1-6.66 0A3.35 3.35 0 0 1 2 9ZM9 21v-6h6v6"/></svg>店铺管理
         </button>
+        <button data-view="users"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 19a5 5 0 0 1-1-10 7 7 0 0 1 14 1 4.5 4.5 0 0 1-1 9Z"/></svg>云账号</button>
       </nav>
       <button id="logout"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4H4v16h7m-1-8h12m-5-5 5 5-5 5"/></svg>退出</button>
     </aside>
@@ -66,6 +68,16 @@
           <select aria-label="订单状态" id="filter"><option value="">全部状态</option></select>
           <button class="primary" id="add" hidden></button>
         </div>
+        <form id="billing" hidden>
+          <h3 id="billingTitle"></h3>
+          <div class="grid">
+            <label>套餐<select name="plan"><option>free</option><option selected>starter</option><option>pro</option><option>business</option></select></label>
+            <label>套餐天数<input name="days" type="number" min="1" max="3650" value="30" required></label>
+            <label>生成数量<input name="count" type="number" min="1" max="100" value="1" required></label>
+            <label>激活期限（天）<input name="valid_days" type="number" min="1" max="365" value="7" required></label>
+          </div>
+          <div class="actions"><button class="primary" id="billingSubmit"></button><button type="button" id="billingCancel">取消</button></div>
+        </form>
         <div id="list"></div>
       </section>
     </div>
@@ -110,6 +122,6 @@
     <code id="secret"></code>
     <button class="primary" id="dismiss">关闭</button>
   </dialog>
-  <footer><a href="/selenpay.zip" download>SelenPay 源码与许可</a></footer>
+  <footer><a href="/">SelenPay Cloud</a></footer>
 </body>
 </html>

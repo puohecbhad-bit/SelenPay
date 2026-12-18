@@ -34,22 +34,59 @@ func notificationClient() *http.Client {
 	return &http.Client{Transport: &http.Transport{DialContext: dialer.DialContext, IdleConnTimeout: time.Minute}, Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }
 
-func (g *Gateway) deliver(ctx context.Context, o Order) bool {
+const callbackRetention = 90 * 86400
+const maxCallbackAttempts = 12
+
+var errSending = errors.New("notification in progress")
+
+func (g *Gateway) deliver(ctx context.Context, o Order) (ok bool) {
+	start := time.Now()
+	status := 0
+	reason := "invalid_destination"
+	defer func() {
+		success := 0
+		if ok {
+			success = 1
+			reason = "success"
+		}
+		_, err := g.db.Exec(`INSERT INTO callback_logs(trade,attempt,created,status,elapsed_ms,success,reason)
+ VALUES($1,$2,$3,$4,$5,$6,$7)`, o.Trade, max(1, o.Attempts), start.Unix(), status, time.Since(start).Milliseconds(), success, reason)
+		if err != nil {
+			log.Print("worker: cannot record callback")
+		}
+	}()
 	m, err := readConfig[Merchant](g.db, "merchants", o.PID)
 	if err != nil || !allowedURL(o.NotifyURL, m) {
 		return false
 	}
-	req, err := http.NewRequestWithContext(ctx, "GET", o.signedURL(o.NotifyURL, m.Key), nil)
+	reason = "invalid_key"
+	key, err := g.openSecret(m.Key)
+	if err != nil || key == "" {
+		return false
+	}
+	reason = "invalid_request"
+	req, err := http.NewRequestWithContext(ctx, "GET", o.signedURL(o.NotifyURL, key), nil)
 	if err != nil {
 		return false
 	}
+	reason = "network_error"
 	resp, err := g.callbacks.Do(req)
 	if err != nil {
 		return false
 	}
 	defer resp.Body.Close()
+	status = resp.StatusCode
+	if status < 200 || status >= 300 {
+		reason = "http_error"
+		return false
+	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 1025))
-	return err == nil && resp.StatusCode >= 200 && resp.StatusCode < 300 && len(body) <= 1024 && strings.TrimSpace(string(body)) == "success"
+	if err != nil {
+		reason = "read_error"
+		return false
+	}
+	reason = "invalid_ack"
+	return len(body) <= 1024 && strings.TrimSpace(string(body)) == "success"
 }
 
 func (g *Gateway) confirm(ctx context.Context, o *Order) error {
@@ -94,6 +131,13 @@ func (g *Gateway) process(ctx context.Context, o Order) error {
 	}
 	// Persist a short claim before any I/O. A crashed worker becomes
 	// eligible again after the lease, including after a lost acknowledgement.
+	if o.State == "paid" {
+		if o.Notify == "sending" && o.Due > now {
+			return errSending
+		}
+		o.Notify = "sending"
+		o.Attempts++
+	}
 	o.Due = now + 60
 	if err := g.save(&o); err != nil {
 		return err
@@ -105,8 +149,11 @@ func (g *Gateway) process(ctx context.Context, o Order) error {
 			o.Due = 0
 		} else {
 			o.Notify = "retry"
-			o.Attempts++
 			o.Due = now + min(int64(3600), 5<<min(o.Attempts, 10))
+			if o.Attempts >= maxCallbackAttempts {
+				o.Notify = "failed"
+				o.Due = 0
+			}
 			failure = errors.New("notification not acknowledged")
 		}
 	} else {
@@ -139,11 +186,18 @@ func (g *Gateway) run(ctx context.Context) {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	slots := make(chan struct{}, 8)
+	var cleanup time.Time
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
+		case now := <-ticker.C:
+			if !now.Before(cleanup) {
+				cleanup = now.Add(time.Hour)
+				if _, err := g.db.ExecContext(ctx, "DELETE FROM callback_logs WHERE created < $1", now.Unix()-callbackRetention); err != nil {
+					log.Print("worker: callback cleanup failed")
+				}
+			}
 			free := cap(slots) - len(slots)
 			if free == 0 {
 				continue

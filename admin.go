@@ -14,14 +14,14 @@ import (
 )
 
 func (g *Gateway) state() (result, error) {
-	ms, err := configs[Merchant](g.db, "merchants")
+	ms, err := scopedConfigs[Merchant](g.db, "merchants", "")
 	if err != nil {
 		return nil, err
 	}
 	for i := range ms {
 		ms[i].Key = ""
 	}
-	shops, err := configs[Shop](g.db, "shops")
+	shops, err := scopedConfigs[Shop](g.db, "shops", "")
 	if err != nil {
 		return nil, err
 	}
@@ -96,6 +96,9 @@ func (g *Gateway) merchant(m Merchant) (Merchant, bool) {
 		}
 		m.PID = fmt.Sprint(100000000 + n.Int64())
 	} else {
+		if uid, e := ownerOf(g.db, "merchants", m.PID); e != nil || uid != "" {
+			return m, false
+		}
 		old, err := readConfig[Merchant](g.db, "merchants", m.PID)
 		if err != nil {
 			return m, false
@@ -124,6 +127,9 @@ func (g *Gateway) shop(s Shop) (Shop, bool) {
 	if s.ID == "" {
 		s.ID = secret(8)
 	} else {
+		if uid, e := ownerOf(g.db, "shops", s.ID); e != nil || uid != "" {
+			return s, false
+		}
 		old, err := readConfig[Shop](g.db, "shops", s.ID)
 		if err != nil {
 			return s, false
@@ -179,6 +185,9 @@ func (g *Gateway) admin(w http.ResponseWriter, r *http.Request) {
 	case "/admin/probe":
 		var in struct{ ID string }
 		if decoder.Decode(&in) != nil {
+			break
+		}
+		if uid, e := ownerOf(g.db, "shops", in.ID); e != nil || uid != "" {
 			break
 		}
 		s, err := readConfig[Shop](g.db, "shops", in.ID)

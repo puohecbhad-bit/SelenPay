@@ -1,0 +1,12 @@
+aside nav::before { display: none }
+aside nav [aria-pressed=true] { background: #222 }
+#billing { padding: 16px; border: 1px solid var(--line); border-radius: 10px; margin-block: 12px }
+#billing .grid { margin-block: 14px }
+#secret { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 50vh; overflow: auto }
+@media (max-width: 960px) {
+  aside nav { grid-template-columns: repeat(4, auto) }
+}
+@media (max-width: 530px) {
+  aside button svg { display: none }
+  aside button { padding-inline: 3px }
+}

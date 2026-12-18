@@ -178,7 +178,7 @@ func (g *Gateway) create(ctx context.Context, o Order) (Order, error) {
 	if old, err := g.existing(o); !errors.Is(err, sql.ErrNoRows) {
 		return old, err
 	}
-	shops, err := configs[Shop](g.db, "shops")
+	shops, err := g.routingShops(o)
 	if err != nil {
 		return o, err
 	}
@@ -196,7 +196,12 @@ func (g *Gateway) create(ctx context.Context, o Order) (Order, error) {
 		if limit := fen(s.Single); limit > 0 && n > limit {
 			continue
 		}
-		a, err := g.adapter(s)
+		runtimeShop := s
+		runtimeShop.Token, err = g.openSecret(s.Token)
+		if err != nil {
+			continue
+		}
+		a, err := g.adapter(runtimeShop)
 		if err != nil {
 			continue
 		}

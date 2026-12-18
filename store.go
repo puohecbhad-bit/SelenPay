@@ -11,13 +11,17 @@ import (
 )
 
 type Merchant struct {
-	PID     string   `json:"pid"`
-	Name    string   `json:"name"`
-	Key     string   `json:"key,omitempty"`
-	Enabled bool     `json:"enabled"`
-	Domains []string `json:"domains"`
-	Methods []string `json:"methods"`
-	Rotate  bool     `json:"rotate,omitempty"`
+	Shops     []string `json:"shops,omitempty"`
+	Fixed     bool     `json:"fixed,omitempty"`
+	NotifyURL string   `json:"notify_url,omitempty"`
+	ReturnURL string   `json:"return_url,omitempty"`
+	PID       string   `json:"pid"`
+	Name      string   `json:"name"`
+	Key       string   `json:"key,omitempty"`
+	Enabled   bool     `json:"enabled"`
+	Domains   []string `json:"domains"`
+	Methods   []string `json:"methods"`
+	Rotate    bool     `json:"rotate,omitempty"`
 }
 
 type Shop struct {
@@ -54,6 +58,8 @@ type Summary struct {
 // Only Summary may be sent to the admin UI. The checkout capability and
 // merchant URLs stay private. Base is frozen for historical queries.
 type Order struct {
+	app         *Merchant
+	appSnapshot string
 	Summary
 	Token, Base, Checkout, QR, NotifyURL, ReturnURL, Param, Confirmed string
 	PaidAt, Due                                                       int64
@@ -91,7 +97,15 @@ func openDB(dsn string) (*sql.DB, error) {
 	if driver == "sqlite3" {
 		db.SetMaxOpenConns(1)
 	}
-	if _, err = db.Exec(schema); err != nil {
+	tx, err := db.Begin()
+	if err == nil {
+		if _, err = tx.Exec(schema + cloudSchema + authSchema + resourceSchema + orderSchema + billingSchema); err == nil {
+			err = tx.Commit()
+		} else {
+			_ = tx.Rollback()
+		}
+	}
+	if err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -181,6 +195,10 @@ func (g *Gateway) reserve(o *Order, s Shop, amount int64) error {
 		return err
 	}
 	defer tx.Rollback()
+	uid, err := g.lockScope(tx, o, s)
+	if err != nil {
+		return err
+	}
 	res, err := tx.Exec("UPDATE shops SET data=data WHERE id=$1 AND data=$2", s.ID, encode(s))
 	if err != nil {
 		return err
@@ -201,6 +219,11 @@ func (g *Gateway) reserve(o *Order, s Shop, amount int64) error {
  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,0)`, o.Trade, o.PID, o.Out, o.Token, o.Created, s.ID, amount, o.Due, encode(o))
 	if err != nil {
 		return err
+	}
+	if uid != "" {
+		if _, err = tx.Exec("INSERT INTO cloud_meter(trade,uid,created) VALUES($1,$2,$3)", o.Trade, uid, o.Created); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }
@@ -254,8 +277,6 @@ func (g *Gateway) freeze(o *Order, s Shop, quoted int64) error {
 type executor interface {
 	Exec(string, ...any) (sql.Result, error)
 }
-
-func (g *Gateway) save(o *Order) error { return saveOrder(g.db, o) }
 
 // Optimistic locking also fences concurrent manual checks and worker claims.
 func saveOrder(db executor, o *Order) error {

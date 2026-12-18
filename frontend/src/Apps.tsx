@@ -1,0 +1,262 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { Boxes, KeyRound, Pencil, Plus, Radio, Store, X } from 'lucide-react'
+import { api, type App, type PageProps, type Shop } from './api'
+import { CopyValue } from './ui'
+import './apps.css'
+
+const base = 'https://www.shuzifa.com/shopApi'
+const channels: Record<string, string> = { '1': '支付宝 PC', '4': '微信 Native', '5': '微信 JSPay' }
+const methods: Record<string, string> = { wxpay: '微信支付', alipay: '支付宝' }
+const blankShop: Shop = {
+  id: '', base, name: '', goods: '', channel: '1', priority: 1, enabled: true,
+  rate: '0', minimum: '0', single: '0', daily: '0',
+}
+const blankApp: App = {
+  pid: '', name: '', domains: [], methods: [], shops: [], notify_url: '', return_url: '',
+  enabled: true, fixed: false,
+}
+const fees = [
+  ['rate', '费率（%）'], ['minimum', '最低费用（元）'],
+  ['single', '单笔限额（元）'], ['daily', '每日限额（元）'],
+] as const
+
+function ShopFields({ shop }: { shop: Shop }) {
+  return <>
+    <label>店铺 API 地址<input readOnly value={base} /></label>
+    <label>数字发登录码
+      <input type="password" name="token" required={!shop.id} autoComplete="new-password"
+        placeholder={shop.id ? '留空保留原登录码' : '输入完整登录码'} />
+    </label>
+    <div className="grid">
+      <label>商品 ID<input required name="goods" defaultValue={shop.goods} /></label>
+      <label>支付渠道<select name="channel" defaultValue={shop.channel}>
+        {Object.entries(channels).map(([id, name]) => <option value={id} key={id}>{name}（{id}）</option>)}
+      </select></label>
+      {fees.map(([field, title]) => <label key={field}>{title}
+        <input type="number" min="0" step="0.01" required name={field} defaultValue={shop[field]}
+          max={field === 'rate' || field === 'minimum' ? 100 : undefined} />
+      </label>)}
+      <label>优先级<input required type="number" step="1" name="priority" defaultValue={shop.priority} /></label>
+    </div>
+    <p className="muted">限额填 0 表示不限。优先级数字越小越先使用，同值按店铺 ID 排序。每个渠道请分别配置。</p>
+  </>
+}
+
+type Challenge = { record: string; value: string; verified: boolean }
+
+function Domains({ initial }: { initial: string[] }) {
+  const [domains, setDomains] = useState(initial)
+  const [domain, setDomain] = useState('')
+  const [challenge, setChallenge] = useState<Challenge>()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  async function verify() {
+    const name = domain.trim().toLowerCase()
+    if (!name || busy) return
+    setError('')
+    setBusy(true)
+    try {
+      const result = await api<Challenge>('/cloud/domain', { domain: name })
+      if (result.verified) {
+        setDomains(values => [...new Set([...values, name])])
+        setDomain('')
+        setChallenge(undefined)
+      } else {
+        setChallenge(result)
+      }
+    } catch (error) {
+      setError((error as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return <fieldset className="stack">
+    <legend>已验证域名</legend>
+    {!!domains.length && <div className="row">{domains.map(name => <span key={name} className="badge">
+      <input type="hidden" name="domains" value={name} />{name}
+      <button type="button" aria-label={`移除 ${name}`} onClick={() => setDomains(domains.filter(item => item !== name))}><X /></button>
+    </span>)}</div>}
+    <div className="domain-entry">
+      <input aria-label="添加域名" placeholder="pay.example.com" value={domain} disabled={busy}
+        onChange={event => { setDomain(event.target.value); setChallenge(undefined); setError('') }}
+        onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); void verify() } }} />
+      <button type="button" className="btn" disabled={!domain.trim() || busy} onClick={verify}>
+        {busy ? '检查中…' : challenge ? '重新验证' : '验证域名'}
+      </button>
+    </div>
+    {challenge ? <div className="stack dns-instructions">
+      <p>请在 DNS 服务商处添加以下 TXT 记录，生效后点击“重新验证”。</p>
+      <CopyValue label="记录名称" value={challenge.record} />
+      <CopyValue label="记录值" value={challenge.value} />
+    </div> : <small>每次输入一个精确域名，不含协议、端口和路径。验证通过后自动加入列表。</small>}
+    {error && <p role="alert">{error}</p>}
+  </fieldset>
+}
+
+function AppFields({ app, shops }: { app: App; shops: Shop[] }) {
+  return <>
+    <fieldset><legend>支付方式</legend><div className="row">
+      {Object.entries(methods).map(([id, name]) => <label key={id}>
+        <input type="checkbox" name="methods" value={id} defaultChecked={app.methods.includes(id)} />{name}
+      </label>)}
+    </div></fieldset>
+    <fieldset><legend>绑定店铺</legend><div className="row">
+      {shops.map(shop => <label key={shop.id}>
+        <input type="checkbox" name="shops" value={shop.id} defaultChecked={app.shops.includes(shop.id)} />
+        {shop.name} · {channels[shop.channel]}{!shop.enabled && '（已停用）'}
+      </label>)}
+    </div></fieldset>
+    <Domains initial={app.domains} />
+    <label>通知地址<input type="url" pattern="https://.+" placeholder="https://" name="notify_url" defaultValue={app.notify_url} /></label>
+    <label>返回地址<input type="url" pattern="https://.+" placeholder="https://" name="return_url" defaultValue={app.return_url} /></label>
+    <label><input type="checkbox" name="fixed" defaultChecked={app.fixed} />固定通知和返回地址</label>
+    <small>固定时必填通知地址，并覆盖下单请求中的两个地址。未固定时，以上配置作为默认值。</small>
+  </>
+}
+
+type Resource = App | Shop
+type Credentials = { pid: string; key?: string }
+
+function Editor({ item, shops, close, refresh }: {
+  item: Resource; shops: Shop[]; close: () => void; refresh: PageProps['refresh']
+}) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [credentials, setCredentials] = useState<Credentials>()
+  const isApp = 'pid' in item
+  const exists = isApp ? item.pid : item.id
+  useEffect(() => { dialog.current?.showModal() }, [])
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const form = new FormData(event.currentTarget)
+    const read = (key: string) => String(form.get(key) ?? '').trim()
+    const common = { name: read('name'), enabled: form.has('enabled') }
+    const rotate = (event.nativeEvent as SubmitEvent).submitter?.id === 'rotate'
+    setBusy(true)
+    setError('')
+    try {
+      if (isApp) {
+        const domains = form.getAll('domains').map(String)
+        const methods = form.getAll('methods').map(String)
+        const shops = form.getAll('shops').map(String)
+        const fixed = form.has('fixed')
+        const notify_url = read('notify_url')
+        const return_url = read('return_url')
+        if (!domains.length || !shops.length || !methods.length) throw new Error('请验证域名，选择支付方式并绑定店铺。')
+        if (fixed && !notify_url) throw new Error('固定模式需要通知地址。')
+        for (const url of [notify_url, return_url]) {
+          if (url && !domains.includes(new URL(url).host)) throw new Error('地址须使用列表内的已验证域名。')
+        }
+        if (rotate && !confirm('将保存当前配置并重置密钥。旧密钥立即失效，后续通知使用新密钥。确定继续？')) return
+        const result = await api<Credentials>('/cloud/app', {
+          ...common, pid: item.pid, domains, methods, shops, notify_url, return_url, fixed, rotate,
+        })
+        if (result.key) setCredentials(result)
+        else close()
+      } else {
+        await api('/cloud/shop', {
+          ...common, id: item.id, base, token: String(form.get('token') ?? ''),
+          goods: read('goods'), channel: read('channel'), priority: Number(read('priority')),
+          rate: read('rate'), minimum: read('minimum'), daily: read('daily'), single: read('single'),
+        })
+        close()
+      }
+      await refresh()
+    } catch (error) {
+      setError((error as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return <dialog ref={dialog} className="card resource-editor" aria-labelledby="editor-title"
+    onCancel={event => { if (busy || credentials) event.preventDefault(); else close() }}>
+    {credentials?.key ? <div className="stack">
+      <h2 id="editor-title">保存应用凭据</h2>
+      <p>密钥仅显示一次。请保存在服务端，切勿写入前端代码。</p>
+      <CopyValue label="PID" value={credentials.pid} />
+      <CopyValue label="KEY" value={credentials.key} />
+      <button className="btn primary" onClick={close}>已保存，关闭</button>
+    </div> : <form className="stack" onSubmit={save}>
+      <div className="sp-between">
+        <h2 id="editor-title">{exists ? '编辑' : '新建'}{isApp ? '应用' : '店铺'}</h2>
+        <button className="btn" type="button" disabled={busy} aria-label="关闭" onClick={close}><X /></button>
+      </div>
+      <label>{isApp ? '应用' : '店铺'}名称<input name="name" required defaultValue={item.name} /></label>
+      {isApp ? <AppFields app={item} shops={shops} /> : <ShopFields shop={item} />}
+      <label><input type="checkbox" name="enabled" defaultChecked={item.enabled} />启用{isApp ? '应用' : '店铺'}</label>
+      <small>取消启用后保存即可停用，历史订单仍可查单。</small>
+      {error && <p role="alert">{error}</p>}
+      <div className="sp-between">
+        <button className="btn primary" disabled={busy}>{busy ? '保存中…' : '保存配置'}</button>
+        {isApp && exists && <button className="btn danger" id="rotate" disabled={busy}><KeyRound />保存并重置密钥</button>}
+      </div>
+    </form>}
+  </dialog>
+}
+
+function Probe({ id }: { id: string }) {
+  const [busy, setBusy] = useState(false)
+  const [result, setResult] = useState('')
+  const [error, setError] = useState('')
+  return <>
+    <button className="btn" disabled={busy} onClick={async () => {
+      setBusy(true)
+      setResult('')
+      setError('')
+      try {
+        setResult((await api('/cloud/probe', { id })).msg)
+      } catch (error) {
+        setError((error as Error).message)
+      } finally {
+        setBusy(false)
+      }
+    }}><Radio />{busy ? '探测中…' : '探测'}</button>
+    {result && <small role="status">{result}</small>}
+    {error && <small role="alert">{error}</small>}
+  </>
+}
+
+export default function Apps({ state, refresh }: PageProps) {
+  const isShop = location.pathname.replace(/\/+$/, '').endsWith('/shops')
+  const [item, setItem] = useState<Resource>()
+  const resources = isShop ? state.shops : state.apps
+  const limit = isShop ? state.max_shops : state.max_apps
+  const title = isShop ? '店铺' : '应用'
+  const Icon = isShop ? Store : Boxes
+  const needShop = !isShop && !state.shops.length
+  return <div className="stack resources">
+    <div className="sp-between">
+      <span className="muted">{title}数量　{resources.length} / {limit}</span>
+      {needShop ? <a href="/dashboard/shops" className="btn primary">先添加店铺</a>
+        : resources.length >= limit ? <a href="/dashboard/billing">已达上限，查看套餐</a>
+        : <button className="btn primary" onClick={() => setItem(isShop ? blankShop : blankApp)}><Plus />新建{title}</button>}
+    </div>
+    {!resources.length && <div className="card sp-center">
+      <Icon size={32} /><h2>暂无{title}</h2>
+      <p className="muted">{isShop ? '添加数字发店铺，保存后探测商品和支付渠道。' : '创建应用需要绑定店铺并验证回调域名。'}</p>
+    </div>}
+    <div className="grid">{resources.map(resource => {
+      const app = 'pid' in resource
+      const id = app ? resource.pid : resource.id
+      return <section key={id} className="card stack">
+        <div className="sp-between"><h2>{resource.name}</h2>
+          <span className="badge" data-paid={resource.enabled}>{resource.enabled ? '已启用' : '已停用'}</span>
+        </div>
+        <div className="muted">{app ? 'PID' : '店铺 ID'}　{id}</div>
+        {app ? <div>
+          <p>{resource.methods.map(method => methods[method]).join(' · ')}　{resource.shops.length} 家店铺</p>
+          <small>{resource.domains.join('、')}</small>
+        </div> : <div>
+          <p>{channels[resource.channel]} · 费率 {resource.rate}% · 优先级 {resource.priority}</p>
+          <small>商品 ID　{resource.goods}</small>
+        </div>}
+        <div className="row">
+          <button className="btn" onClick={() => setItem(resource)}><Pencil />编辑</button>
+          {!app && <Probe id={id} />}
+        </div>
+      </section>
+    })}</div>
+    {item && <Editor item={item} shops={state.shops} refresh={refresh} close={() => setItem(undefined)} />}
+  </div>
+}

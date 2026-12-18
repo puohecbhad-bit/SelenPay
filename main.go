@@ -71,7 +71,7 @@ func (g *Gateway) checkout(w http.ResponseWriter, r *http.Request) {
 	}
 	back := ""
 	if o.State == "paid" && o.ReturnURL != "" {
-		if m, err := readConfig[Merchant](g.db, "merchants", o.PID); err == nil && allowedURL(o.ReturnURL, m) {
+		if m, err := g.paymentMerchant(o.PID); err == nil && allowedURL(o.ReturnURL, m) {
 			back = o.signedURL(o.ReturnURL, m.Key)
 		}
 	}
@@ -80,7 +80,7 @@ func (g *Gateway) checkout(w http.ResponseWriter, r *http.Request) {
 
 func (g *Gateway) handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /selenpay.zip", downloadSource)
+	g.registerCloud(mux)
 	for _, route := range []string{"GET /submit.php", "POST /submit.php", "POST /mapi.php", "GET /api.php", "POST /api.php"} {
 		mux.HandleFunc(route, g.epay)
 	}
@@ -124,6 +124,9 @@ func main() {
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || origin != "https://"+u.Host || len(admin) < 32 {
 		log.Fatal("require PUBLIC_URL (HTTPS origin) and ADMIN_TOKEN (32+ bytes)")
 	}
+	if len(os.Getenv("CLOUD_VAULT_KEY")) < 32 {
+		log.Fatal("CLOUD_VAULT_KEY must contain at least 32 bytes")
+	}
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
 		dsn = "gateway.db?_busy_timeout=5000&_journal_mode=WAL"
@@ -133,6 +136,10 @@ func main() {
 		log.Fatal("database initialization failed")
 	}
 	defer db.Close()
+	db.SetMaxIdleConns(3)
+	if isPostgres(dsn) {
+		db.SetMaxOpenConns(12)
+	}
 	g := Gateway{db: db, origin: origin, adminToken: admin, callbacks: notificationClient()}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

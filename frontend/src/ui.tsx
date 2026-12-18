@@ -1,0 +1,28 @@
+import { useState } from 'react'
+import { Check, Copy, Moon } from 'lucide-react'
+
+export function Brand() {
+  return <a className="sp-brand" href="/"><Moon fill="currentColor" />SelenPay <span>Cloud</span></a>
+}
+
+export function CopyValue({ label, value }: { label: string; value: string }) {
+  const [result, setResult] = useState('')
+  return <div className="stack" style={{ gap: 6 }}>
+    <div className="sp-between">
+      {label}
+      <button type="button" className="btn" onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(value)
+          setResult('已复制')
+        } catch {
+          setResult('请手动复制')
+        }
+      }}>{result === '已复制' ? <Check /> : <Copy />}{result || '复制'}</button>
+    </div>
+    <code style={{ overflowWrap: 'anywhere', userSelect: 'all' }}>{value}</code>
+  </div>
+}
+
+export const statuses: Record<string, string> = {
+  creating: '创建中', pending: '待支付', expired: '已过期', paid: '已支付', unknown: '待核实',
+}

@@ -1,0 +1,13 @@
+.resources,.resource-editor { overflow-wrap:anywhere }
+.resources .card h2 { display:flex; align-items:center; gap:10px }
+.resources .card h2:before { content:""; width:4px; height:1em; background:var(--accent); border-radius:4px }
+.resource-editor { color:var(--text); width:min(600px,94vw); max-height:90dvh; border-color:#474b72; overscroll-behavior:contain }
+.resource-editor::backdrop { background:#030412bc; backdrop-filter:blur(6px) }
+body:has(.resource-editor[open]) { overflow:hidden }
+.resource-editor fieldset { margin:0; padding:14px; border:1px solid var(--line); border-radius:12px; min-width:0; gap:12px }
+.resource-editor legend { padding:0 6px; font-size:14px }
+.resource-editor .badge { white-space:normal }
+.resource-editor .badge button { border:0; background:none; color:inherit; padding:4px }
+.resource-editor .domain-entry { display:flex; gap:8px }
+.resource-editor .dns-instructions { padding:14px; background:var(--bg); font-size:14px; border-radius:10px }
+.resource-editor .dns-instructions button { padding:5px 10px }

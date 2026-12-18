@@ -18,3 +18,7 @@
 !licenses/COMMERCIAL.md
 !docs/
 !docs/gateway.md
+
+!frontend/
+!frontend/**
+frontend/node_modules

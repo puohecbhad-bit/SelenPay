@@ -71,7 +71,54 @@ function orderCells(order) {
 }
 
 const enabled = item => element('span', item.enabled ? '启用' : '停用', item.enabled ? 'badge active' : 'badge')
+const billing = byId('billing')
+const inputs = billing.elements
+let targetUser
+inputs.plan.onchange = () => {
+  inputs.days.disabled = inputs.days.parentElement.hidden = inputs.plan.value === 'free'
+}
+function openBilling(user) {
+  targetUser = user
+  billing.reset()
+  if (user) inputs.plan.value = user.plan
+  inputs.plan.onchange()
+  for (const input of [inputs.count, inputs.valid_days]) input.disabled = input.parentElement.hidden = !!user
+  byId('billingTitle').textContent = user ? user.email + ' · 立即替换套餐，有效期从现在重新计算' : '一次性激活码 · 同套餐续期，切换付费套餐时重新计时'
+  byId('billingSubmit').textContent = user ? '确认替换' : '生成激活码'
+  billing.hidden = false
+  inputs.plan.focus()
+}
+byId('billingCancel').onclick = () => { billing.hidden = true }
+async function updateUser(body) {
+  await request('/admin/account', body)
+  billing.hidden = true
+  await refresh('账号已更新')
+}
+billing.onsubmit = event => {
+  event.preventDefault()
+  run(event.submitter, async () => {
+    const plan = inputs.plan.value
+    const days = plan === 'free' ? 0 : inputs.days.valueAsNumber
+    if (targetUser) return updateUser({ id: targetUser.id, plan, days })
+    const data = await request('/admin/code', { plan, days, count: inputs.count.valueAsNumber, valid_days: inputs.valid_days.valueAsNumber })
+    billing.hidden = true
+    showResult('请立即复制，关闭后无法查看', plan + ' · 激活截止 ' + new Date(data.valid_until * 1000).toLocaleString(), data.codes.join('\n'))
+    byId('dismiss').textContent = '已保存激活码，关闭'
+  })
+}
 const views = {
+  users: {
+    name: '激活码', placeholder: '搜索邮箱、账号 ID 或套餐',
+    headings: ['邮箱 / ID', '套餐 / 到期时间', '本月用量 / 配额', '状态', '操作'],
+    cells: user => [
+      pair(user.email, user.id), pair(user.plan, user.expires ? new Date(user.expires * 1000).toLocaleString() : '长期'),
+      user.used + ' / ' + user.quota, enabled({ enabled: !user.disabled }),
+      group(action('调整套餐', () => openBilling(user)), action(user.disabled ? '启用' : '停用', event => {
+        if (confirm((user.disabled ? '启用 ' : '停用并注销所有会话 ') + user.email + '？'))
+          run(event.currentTarget, () => updateUser({ id: user.id, disabled: !user.disabled }))
+      }))
+    ]
+  },
   orders: {
     placeholder: '搜索订单号、商户、店铺或商品',
     headings: ['网关订单', '商户订单', '商品 / 渠道', '实付金额', '支付状态', '操作'],
@@ -127,6 +174,7 @@ function render() {
 }
 
 function switchView(next) {
+  billing.hidden = true
   view = next
   for (const button of document.querySelectorAll('[data-view]')) {
     button.setAttribute('aria-pressed', button.dataset.view === view)
@@ -142,7 +190,8 @@ function switchView(next) {
 
 async function refresh(feedback = '') {
   try {
-    state = await request('/admin/state')
+    if (view === 'users') state.users = (await request('/admin/cloud')).users
+    else state = await request('/admin/state')
   } catch (error) {
     if (error.status === 401) throw error
     throw new Error(feedback ? `${feedback}，列表刷新失败。${error.message}` : error.message)
@@ -294,7 +343,10 @@ byId('access').onsubmit = event => {
   })
 }
 for (const [key, label] of states) byId('filter').add(new Option(label, key))
-for (const button of document.querySelectorAll('[data-view]')) button.onclick = () => switchView(button.dataset.view)
+for (const button of document.querySelectorAll('[data-view]')) button.onclick = () => {
+  switchView(button.dataset.view)
+  if (view === 'users') run(button, () => refresh())
+}
 byId('filter').onchange = byId('search').oninput = render
 byId('refresh').onclick = event => {
   const button = event.currentTarget
@@ -309,7 +361,7 @@ byId('logout').onclick = event => run(event.currentTarget, async () => {
   await request('/admin/logout', {})
   location.replace('/admin')
 })
-byId('add').onclick = () => edit()
+byId('add').onclick = () => view === 'users' ? openBilling() : edit()
 byId('cancel').onclick = () => editor.close()
 editor.oncancel = event => { if (busy) event.preventDefault() }
 editor.onclose = () => { fields.token.value = '' }

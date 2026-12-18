@@ -1,35 +1,60 @@
 package main
 
 import (
-	"archive/zip"
-	"bytes"
 	"embed"
+	"io/fs"
+	"mime"
 	"net/http"
-	"sync"
+	"time"
 )
 
-// The archive is built from an explicit list of build inputs. Never walk
-// the runtime directory, which can contain credentials or payment records.
-//
-//go:embed LICENSE licenses/COMMERCIAL.md licenses/TokenRouter.LICENSE README.md .gitignore docs/gateway.md Dockerfile .dockerignore .env.example compose.yaml go.mod go.sum
-//go:embed admin.go session.go epay.go gateway_test.go main.go shop.go source.go store.go worker.go
-//go:embed internal/shuzifaclient/*.go internal/shuzifaclient/LICENSE web/embed.go web/*.html web/assets/*.js web/assets/*.css web/assets/moon.svg web/assets/moon-albedo.webp
-var sources embed.FS
+//go:embed cloudstatic
+var cloudFiles embed.FS
 
-var sourceZip = sync.OnceValue(func() []byte {
-	var buf bytes.Buffer
-	archive := zip.NewWriter(&buf)
-	if err := archive.AddFS(sources); err != nil {
-		panic(err)
+func (g *Gateway) registerCloud(mux *http.ServeMux) {
+	static, _ := fs.Sub(cloudFiles, "cloudstatic")
+	mux.Handle("GET /cloud-assets/", http.FileServerFS(static))
+	for _, path := range []string{"/{$}", "/login", "/register", "/verify", "/forgot", "/reset", "/docs", "/dashboard", "/dashboard/"} {
+		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'")
+			http.ServeFileFS(w, r, static, "index.html")
+		})
 	}
-	if err := archive.Close(); err != nil {
-		panic(err)
+	for _, route := range []string{"GET /admin/cloud", "POST /admin/code", "POST /admin/account"} {
+		mux.HandleFunc(route, g.adminAccess(g.cloudAdmin))
 	}
-	return buf.Bytes()
-})
-
-func downloadSource(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/zip")
-	w.Header().Set("Content-Disposition", `attachment; filename="selenpay.zip"`)
-	_, _ = w.Write(sourceZip())
+	for _, route := range []string{"GET /cloud/config", "POST /cloud/register", "POST /cloud/verify", "POST /cloud/login", "POST /cloud/logout", "POST /cloud/forgot", "POST /cloud/reset", "GET /cloud/state", "GET /cloud/orders", "GET /cloud/logs", "POST /cloud/check", "POST /cloud/resend", "POST /cloud/shop", "POST /cloud/app", "POST /cloud/probe", "POST /cloud/domain", "POST /cloud/redeem"} {
+		mux.HandleFunc(route, g.cloudAPI)
+	}
+}
+func (g *Gateway) cloudAPI(w http.ResponseWriter, r *http.Request) {
+	media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if !g.adminOrigin(r) || (r.Method == "POST" && (media != "application/json" || r.Header.Get("Origin") != g.origin)) {
+		respond(w, 403, result{"msg": "请从本站 HTTPS 页面访问"})
+		return
+	}
+	switch r.URL.Path {
+	case "/cloud/config", "/cloud/register", "/cloud/verify", "/cloud/login", "/cloud/logout", "/cloud/forgot", "/cloud/reset":
+		g.cloudAuth(w, r)
+		return
+	}
+	u, ok := g.cloudUser(r)
+	if !ok || u.Disabled {
+		respond(w, 401, result{"msg": "请重新登录"})
+		return
+	}
+	if r.Method == "POST" && !g.authAllow("action/"+u.ID+r.URL.Path, 60, time.Now().Unix()) {
+		respond(w, 429, result{"msg": "操作频繁，请稍后再试"})
+		return
+	}
+	switch r.URL.Path {
+	case "/cloud/state", "/cloud/orders", "/cloud/logs", "/cloud/check", "/cloud/resend":
+		g.cloudOrders(w, r, u)
+	case "/cloud/shop", "/cloud/app", "/cloud/domain", "/cloud/probe":
+		g.cloudResources(w, r, u)
+	case "/cloud/redeem":
+		g.cloudRedeem(w, r, u)
+	default:
+		http.NotFound(w, r)
+	}
 }

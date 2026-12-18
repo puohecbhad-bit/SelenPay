@@ -2,11 +2,12 @@
 
 ## 部署和配置
 
-服务使用 Go 1.27.5、CGO 和内嵌静态页面。源码构建需要 C 编译器。在本模块目录执行 `go test ./...`、`go vet ./...` 和 `go build .`。直接启动二进制时从进程环境读取配置，Compose 从同目录的 `.env` 注入配置。
+服务使用 Go 1.27.5、CGO 和内嵌静态页面。源码构建需要 C 编译器。先执行 `cd frontend && npm ci && npm run build && cd ..` 生成静态资源。再在本模块目录执行 `go test ./...`、`go vet ./...` 和 `go build .`。直接启动二进制时从进程环境读取配置，Compose 从同目录的 `.env` 注入配置。
 
 | 变量 | 含义 |
 |---|---|
 | `PUBLIC_URL` | 网关公网 HTTPS 源，仅协议、主机与可选端口 |
+| `CLOUD_VAULT_KEY` | 独立的加密主密钥，至少 32 字节，首次启动前生成，另行保管，切勿随管理员令牌一同轮换 |
 | `ADMIN_TOKEN` | 管理令牌，至少 32 字节，建议使用 32 个随机字节的十六进制表示 |
 | `DATABASE_URL` | 留空使用工作目录的 gateway.db。也支持 SQLite DSN 或独立 PostgreSQL 数据库的 postgres:// 连接串 |
 | `PORT` | Compose 映射的本机端口，默认 8080 |

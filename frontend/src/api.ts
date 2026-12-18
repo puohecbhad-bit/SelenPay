@@ -1,0 +1,87 @@
+export interface App {
+  pid: string
+  name: string
+  enabled: boolean
+  domains: string[]
+  methods: string[]
+  shops: string[]
+  notify_url: string
+  return_url: string
+  fixed: boolean
+}
+
+export interface Shop {
+  id: string
+  name: string
+  base: string
+  goods: string
+  channel: string
+  priority: number
+  enabled: boolean
+  rate: string
+  minimum: string
+  single: string
+  daily: string
+}
+
+export interface Order {
+  pid: string
+  trade_no: string
+  out_trade_no: string
+  shop: string
+  name: string
+  type: string
+  money: string
+  fee: string
+  pay_amount: string
+  state: string
+  notify: string
+  created: number
+}
+
+export interface Log {
+  trade_no: string
+  created: number
+  status: number
+  elapsed_ms: number
+  success: boolean
+  attempt: number
+  reason: string
+}
+
+export interface State {
+  email: string
+  plan: string
+  expires: number
+  used: number
+  quota: number
+  max_apps: number
+  max_shops: number
+  apps: App[]
+  shops: Shop[]
+  orders: Order[]
+  logs: Log[]
+  stats: { count: number; paid: number; total: string; retry: number }
+}
+
+export interface PageProps {
+  state: State
+  refresh: () => Promise<void>
+}
+
+export async function api<T = any>(path: string, body?: unknown): Promise<T> {
+  const response = await fetch(path, {
+    cache: 'no-store',
+    method: body === undefined ? 'GET' : 'POST',
+    headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  }).catch(() => { throw new Error('网络连接失败，请稍后重试') })
+  if (response.status === 401 && /^\/dashboard(\/|$)/.test(location.pathname)) {
+    location.replace('/login')
+  }
+  const data = await response.json().catch(() => null)
+  if (!response.ok || !data || data.error) {
+    throw new Error(data?.msg || data?.error || `请求失败（${response.status}）`)
+  }
+  return data
+}

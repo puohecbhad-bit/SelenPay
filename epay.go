@@ -79,6 +79,10 @@ func (g *Gateway) epay(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	m, err := readConfig[Merchant](g.db, "merchants", p["pid"])
+	snapshot := encode(m)
+	if err == nil {
+		m.Key, err = g.openSecret(m.Key)
+	}
 	if r.URL.Path == "/api.php" {
 		if err != nil || !equal(m.Key, p["key"]) {
 			reject(w, "商户认证失败")
@@ -96,12 +100,18 @@ func (g *Gateway) epay(w http.ResponseWriter, r *http.Request) {
 		reject(w, "订单参数无效")
 		return
 	}
+	if m.Fixed || p["notify_url"] == "" {
+		p["notify_url"] = m.NotifyURL
+	}
+	if m.Fixed || p["return_url"] == "" {
+		p["return_url"] = m.ReturnURL
+	}
 	if !allowedURL(p["notify_url"], m) || (p["return_url"] != "" && !allowedURL(p["return_url"], m)) {
 		reject(w, "通知或跳转地址未获授权")
 		return
 	}
 	now := time.Now()
-	o := Order{Summary: Summary{PID: m.PID, Out: p["out_trade_no"], Trade: now.UTC().Format("20060102150405") + secret(8), Money: amount(n), Type: p["type"], Name: p["name"], Created: now.Unix(), Notify: "waiting"}, Token: secret(24), NotifyURL: p["notify_url"], ReturnURL: p["return_url"], Param: p["param"]}
+	o := Order{app: &m, appSnapshot: snapshot, Summary: Summary{PID: m.PID, Out: p["out_trade_no"], Trade: now.UTC().Format("20060102150405") + secret(8), Money: amount(n), Type: p["type"], Name: p["name"], Created: now.Unix(), Notify: "waiting"}, Token: secret(24), NotifyURL: p["notify_url"], ReturnURL: p["return_url"], Param: p["param"]}
 	o, err = g.create(r.Context(), o)
 	if err != nil {
 		if errors.Is(err, errUnknown) {
