@@ -67,19 +67,25 @@ func authAddress(s string) bool {
 	return len(s) <= 254 && err == nil && a.Address == s && !strings.ContainsAny(s, "\r\n")
 }
 
-type authMailer struct{ host, port, user, pass, from string }
+type authMailer struct{ host, port, user, pass, from, resendKey, resendFrom string }
 
 func cloudMailer() authMailer {
-	m := authMailer{os.Getenv("SMTP_HOST"), os.Getenv("SMTP_PORT"), os.Getenv("SMTP_USER"), os.Getenv("SMTP_PASSWORD"), os.Getenv("SMTP_FROM")}
+	m := authMailer{os.Getenv("SMTP_HOST"), os.Getenv("SMTP_PORT"), os.Getenv("SMTP_USER"), os.Getenv("SMTP_PASSWORD"), os.Getenv("SMTP_FROM"), os.Getenv("RESEND_API_KEY"), os.Getenv("RESEND_FROM")}
 	if m.port == "" {
 		m.port = "587"
 	}
 	return m
 }
 func (m authMailer) enabled() bool {
+	if m.resendKey != "" || m.resendFrom != "" {
+		return m.resendKey != "" && authAddress(m.resendFrom)
+	}
 	return m.host != "" && authAddress(m.from) && (m.user == "") == (m.pass == "")
 }
 func (m authMailer) send(to, subject, code string) error {
+	if m.resendKey != "" {
+		return m.sendResend(to, subject, code)
+	}
 	conn, err := net.DialTimeout("tcp", net.JoinHostPort(m.host, m.port), 5*time.Second)
 	if err != nil {
 		return err
@@ -142,7 +148,7 @@ func (g *Gateway) cloudAuth(w http.ResponseWriter, r *http.Request) {
 	m := cloudMailer()
 	op := strings.TrimPrefix(r.URL.Path, "/cloud/")
 	if op == "config" {
-		respond(w, 200, result{"email_enabled": m.enabled()})
+		respond(w, 200, result{"email_enabled": m.enabled(), "invite_required": true, "cap_enabled": true})
 		return
 	}
 	cookie := func(token string, age int) {
@@ -159,9 +165,16 @@ func (g *Gateway) cloudAuth(w http.ResponseWriter, r *http.Request) {
 		reply(200, "已退出")
 		return
 	}
-	var in struct{ Email, Password, Code string }
+	var in struct {
+		Email, Password, Code string
+		CapToken              string `json:"cap_token"`
+	}
 	if json.NewDecoder(r.Body).Decode(&in) != nil {
 		reply(400, "请求格式错误")
+		return
+	}
+	if !g.takeCap("proof", in.CapToken) {
+		reply(400, "请完成人机验证后重试")
 		return
 	}
 	email := strings.ToLower(strings.TrimSpace(in.Email))
@@ -171,16 +184,8 @@ func (g *Gateway) cloudAuth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := time.Now().Unix()
-	ip, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		ip = r.RemoteAddr
-	}
-	// The local reverse proxy overwrites this header. Direct clients cannot opt in.
-	if os.Getenv("TRUST_LOCAL_PROXY") == "1" && net.ParseIP(ip).IsLoopback() {
-		if forwarded := net.ParseIP(r.Header.Get("X-Forwarded-For")); forwarded != nil {
-			ip = forwarded.String()
-		}
-	}
+	ip := clientAddress(r)
+	var err error
 	limit := 10
 	if op == "forgot" || op == "register" {
 		limit = 4
@@ -192,7 +197,7 @@ func (g *Gateway) cloudAuth(w http.ResponseWriter, r *http.Request) {
 	for _, table := range []string{"cloud_throttle", "cloud_sessions", "cloud_challenges"} {
 		g.db.Exec("DELETE FROM "+table+" WHERE expires<=$1", now)
 	}
-	var uid, hash string
+	var uid, hash, inviteDigest string
 	switch op {
 	case "login":
 		err = g.db.QueryRow("SELECT id,password FROM cloud_users WHERE email=$1 AND disabled=0", email).Scan(&uid, &hash)
@@ -246,7 +251,7 @@ func (g *Gateway) cloudAuth(w http.ResponseWriter, r *http.Request) {
 		reply(200, "如邮箱已注册，请查收重置码")
 		return
 	case "register", "reset":
-		if op == "register" && code == "" && !m.enabled() {
+		if op == "register" && code == "" {
 			reply(400, "请输入激活码")
 			return
 		}
@@ -260,8 +265,18 @@ func (g *Gateway) cloudAuth(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		hash = string(b)
-		if op == "register" && code == "" {
-			if g.issueChallenge(m, email, "verify", hash) != nil {
+		if op == "register" && m.enabled() {
+			inviteDigest = billingDigest(code)
+			var valid int
+			if g.db.QueryRow("SELECT 1 FROM cloud_codes WHERE digest=$1 AND valid_until>$2 AND used_by IS NULL", inviteDigest, now).Scan(&valid) != nil {
+				reply(400, "激活码无效或已过期")
+				return
+			}
+			if !g.authAllow("invite/"+inviteDigest, 4, now) {
+				reply(429, "发送过于频繁，请稍后重试")
+				return
+			}
+			if g.issueChallenge(m, email, "verify", encode(registrationProof{hash, inviteDigest})) != nil {
 				fail()
 				return
 			}
@@ -309,7 +324,12 @@ func (g *Gateway) cloudAuth(w http.ResponseWriter, r *http.Request) {
 			reply(200, "密码已重置，请重新登录")
 			return
 		}
-		hash = payload
+		var pending registrationProof
+		if json.Unmarshal([]byte(payload), &pending) != nil || pending.PasswordHash == "" || pending.InviteDigest == "" {
+			reply(400, "请重新注册")
+			return
+		}
+		hash, inviteDigest = pending.PasswordHash, pending.InviteDigest
 	}
 	uid = rand.Text()
 	res, err := tx.Exec("INSERT INTO cloud_users(id,email,password) VALUES($1,$2,$3) ON CONFLICT(email) DO NOTHING", uid, email, hash)
@@ -321,7 +341,10 @@ func (g *Gateway) cloudAuth(w http.ResponseWriter, r *http.Request) {
 		reply(409, "邮箱已注册")
 		return
 	}
-	if op == "register" && redeemCode(tx, uid, code) != nil {
+	if op == "register" {
+		inviteDigest = billingDigest(code)
+	}
+	if redeemDigest(tx, uid, inviteDigest) != nil {
 		reply(400, "激活码无效或已过期")
 		return
 	}
@@ -331,4 +354,18 @@ func (g *Gateway) cloudAuth(w http.ResponseWriter, r *http.Request) {
 	}
 	g.audit(uid, "register", "")
 	reply(200, "注册成功，请登录")
+}
+
+func clientAddress(r *http.Request) string {
+	ip, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		ip = r.RemoteAddr
+	}
+	// The local reverse proxy overwrites this header. Direct clients cannot opt in.
+	if os.Getenv("TRUST_LOCAL_PROXY") == "1" && net.ParseIP(ip).IsLoopback() {
+		if forwarded := net.ParseIP(r.Header.Get("X-Forwarded-For")); forwarded != nil {
+			ip = forwarded.String()
+		}
+	}
+	return ip
 }

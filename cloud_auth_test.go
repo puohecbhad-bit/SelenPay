@@ -13,6 +13,8 @@ import (
 
 func TestCloudAuthLifecycle(t *testing.T) {
 	t.Setenv("SMTP_HOST", "")
+	t.Setenv("RESEND_API_KEY", "")
+	t.Setenv("RESEND_FROM", "")
 	db, err := sql.Open("sqlite3", ":memory:")
 	if err != nil {
 		t.Fatal(err)
@@ -26,11 +28,14 @@ func TestCloudAuthLifecycle(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	exec(cloudSchema + authSchema + billingSchema)
+	exec(cloudSchema + authSchema + billingSchema + capSchema)
 	exec("INSERT INTO cloud_codes(digest,plan,days,valid_until) VALUES($1,'free',0,$2)", billingDigest("invite"), time.Now().Unix()+3600)
 	var cookie *http.Cookie
 	call := func(op, body string, status int) *httptest.ResponseRecorder {
 		t.Helper()
+		if op != "logout" && op != "config" {
+			body = withProof(t, db, body)
+		}
 		r := httptest.NewRequest("POST", "/cloud/"+op, strings.NewReader(body))
 		if op == "config" {
 			r.Method = "GET"
@@ -92,7 +97,8 @@ func TestCloudAuthLifecycle(t *testing.T) {
 	valid(true)
 	exec("UPDATE cloud_sessions SET expires=0")
 	valid(false)
-	exec("INSERT INTO cloud_challenges VALUES('b@example.com','verify',$1,$2,$3)", authDigest("verifycode"), hash, time.Now().Unix()+60)
+	exec("INSERT INTO cloud_codes(digest,plan,days,valid_until) VALUES($1,'free',0,$2)", billingDigest("second"), time.Now().Unix()+3600)
+	exec("INSERT INTO cloud_challenges VALUES('b@example.com','verify',$1,$2,$3)", authDigest("verifycode"), encode(registrationProof{hash, billingDigest("second")}), time.Now().Unix()+60)
 	const verify = `{"email":"b@example.com","code":"verifycode"}`
 	call("verify", verify, 200)
 	call("verify", verify, 400)

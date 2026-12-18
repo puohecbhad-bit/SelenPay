@@ -13,6 +13,8 @@ import (
 
 func TestCloudWorkspaceLifecycle(t *testing.T) {
 	t.Setenv("SMTP_HOST", "")
+	t.Setenv("RESEND_API_KEY", "")
+	t.Setenv("RESEND_FROM", "")
 	dsn := os.Getenv("SELENPAY_TEST_DSN")
 	if dsn == "" {
 		dsn = ":memory:"
@@ -28,7 +30,11 @@ func TestCloudWorkspaceLifecycle(t *testing.T) {
 		if body == nil {
 			method = "GET"
 		}
-		req := httptest.NewRequest(method, g.origin+path, strings.NewReader(encode(body)))
+		raw := encode(body)
+		if path == "/cloud/register" || path == "/cloud/login" {
+			raw = withProof(t, db, raw)
+		}
+		req := httptest.NewRequest(method, g.origin+path, strings.NewReader(raw))
 		req.Header.Set("Origin", g.origin)
 		req.Header.Set("Content-Type", "application/json")
 		if cookie != nil {

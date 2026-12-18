@@ -19,6 +19,24 @@
 .auth { overflow-wrap:anywhere; border:0; padding:0; max-width:390px; width:100%; justify-self:center }
 .auth h1 { font-size:28px; padding-bottom:18px; border-bottom:1px solid var(--line) }
 .auth .sp-between { font-size:14px }
+.auth form { gap:15px }
+.auth-cap cap-widget {
+  display:block;
+  --cap-widget-width:100%;
+  --cap-background:#000;
+  --cap-color:#fff;
+  --cap-border-color:#444;
+  --cap-border-radius:5px;
+  --cap-checkbox-background:#000;
+  --cap-checkbox-border:1px solid #aaa;
+  --cap-checkbox-border-radius:4px;
+  --cap-spinner-color:#fff;
+  --cap-spinner-background-color:#333;
+  --cap-font:system-ui,sans-serif;
+  filter:grayscale(1);
+}
+.auth-cap button { margin:5px 0 0 auto; padding:2px 0; border:0; background:none; color:var(--muted); font-size:13px }
+.auth-cap button:hover { color:white; text-decoration:underline }
 .docs { max-width:900px; margin:48px auto; overflow-wrap:anywhere; gap:24px }
 .docs nav { gap:20px }
 .docs section { scroll-margin-top:20px; border:0; border-radius:0; border-top:1px solid var(--line); padding:28px 0 6px; gap:16px }

@@ -39,11 +39,14 @@ func billingPlan(plan string, days int) bool {
 
 // The caller must roll back the transaction on any error.
 func redeemCode(tx *sql.Tx, uid, code string) error {
+	return redeemDigest(tx, uid, billingDigest(code))
+}
+func redeemDigest(tx *sql.Tx, uid, digest string) error {
 	now := time.Now().Unix()
 	var plan string
 	var days int
 	err := tx.QueryRow(`UPDATE cloud_codes SET used_by=$1,used_at=$2
- WHERE digest=$3 AND used_by IS NULL AND valid_until>$2 RETURNING plan,days`, uid, now, billingDigest(code)).Scan(&plan, &days)
+ WHERE digest=$3 AND used_by IS NULL AND valid_until>$2 RETURNING plan,days`, uid, now, digest).Scan(&plan, &days)
 	if errors.Is(err, sql.ErrNoRows) {
 		return errBillingInput
 	}

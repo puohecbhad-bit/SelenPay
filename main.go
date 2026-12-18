@@ -127,6 +127,9 @@ func main() {
 	if len(os.Getenv("CLOUD_VAULT_KEY")) < 32 {
 		log.Fatal("CLOUD_VAULT_KEY must contain at least 32 bytes")
 	}
+	if m := cloudMailer(); (m.resendKey != "" || m.resendFrom != "") && !m.enabled() {
+		log.Fatal("Resend configuration incomplete")
+	}
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
 		dsn = "gateway.db?_busy_timeout=5000&_journal_mode=WAL"

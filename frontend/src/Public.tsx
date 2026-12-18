@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { ArrowRight, BookOpen, CodeXml, Layers, Radio } from 'lucide-react'
 import { api } from './api'
 import { Brand, CharacterMoon, CopyValue } from './ui'
+import Cap from './Cap'
 import './public.css'
 
 const path = location.pathname.replace(/\/+$/, '')
@@ -33,56 +34,72 @@ function Home() {
 }
 
 function Auth() {
+  const [step, setStep] = useState({ path, email: new URLSearchParams(location.search).get('email') || '', msg: '' })
+  return <AuthForm key={step.path} {...step} advance={(url, email, msg) => {
+    history.replaceState(null, '', url)
+    document.title = `${titles[url]} · SelenPay Cloud`
+    setStep({ path: url, email, msg })
+  }} />
+}
+
+function AuthForm({ path, email: address, msg, advance }: {
+  path: string; email: string; msg: string; advance: (url: string, email: string, msg: string) => void
+}) {
   const register = path === '/register'
   const forgot = path === '/forgot'
   const login = path === '/login'
   const [emailEnabled, setEmailEnabled] = useState<boolean>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [next, setNext] = useState<{ url: string; msg: string }>()
+  const [token, setToken] = useState('')
+  const [attempt, setAttempt] = useState(0)
   const params = new URLSearchParams(location.search)
   useEffect(() => {
     if (register || forgot) {
       api('/cloud/config').then(config => setEmailEnabled(config.email_enabled))
         .catch(error => setError(error.message))
     }
-  }, [])
+  }, [register, forgot])
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (busy) return
+    if (busy || !token) return
     const form = new FormData(event.currentTarget)
     const email = String(form.get('email')).trim()
     const code = String(form.get('code') || '').trim()
     const password = String(form.get('password') || '')
+    if (!login && !forgot && !code) {
+      setError(register ? '请输入邀请码' : '请输入邮件中的验证码')
+      return
+    }
     if ((register || path === '/reset') && ([...password].length < 12 || new TextEncoder().encode(password).length > 72)) {
       setError('密码至少 12 个字符，最多 72 字节')
       return
     }
     setError('')
     setBusy(true)
+    setToken('')
     try {
-      const result = await api(`/cloud${path}`, { email, password: password || undefined, code: code || undefined })
+      const result = await api(`/cloud${path}`, {
+        email, password: password || undefined, code: code || undefined, cap_token: token,
+      })
       if (login) {
         location.replace('/dashboard')
         return
       }
-      const url = forgot ? '/reset' : register && !code ? '/verify' : '/login'
-      setNext({ url, msg: result.msg })
-      setAddress(email)
+      const url = forgot ? '/reset' : register && emailEnabled ? '/verify' : '/login'
+      advance(url, email, result.msg)
     } catch (error) {
+      setToken('')
+      setAttempt(previous => previous + 1)
       setError((error as Error).message)
     } finally {
       setBusy(false)
     }
   }
-  const [address, setAddress] = useState(params.get('email') || '')
-  if (next) return <section className="card auth stack">
-    <h1>{next.msg}</h1><p className="muted">{address}</p>
-    <a className="btn primary" href={next.url}>{titles[next.url]} <ArrowRight /></a>
-  </section>
   const waiting = (register || forgot) && emailEnabled === undefined
   return <section className="card auth stack">
     <h1>{titles[path]}</h1>
+    {msg && !error && <p role="status">{msg}</p>}
     {waiting ? error ? <a href={path}>重试</a> : <span>加载中…</span>
       : forgot && !emailEnabled ? <p>邮件服务未开启，请联系管理员协助找回账户。</p>
       : <form onSubmit={submit} className="stack">
@@ -91,11 +108,12 @@ function Auth() {
           <input required type="password" name="password" minLength={12} autoComplete={login ? 'current-password' : 'new-password'} placeholder="至少 12 个字符" />
         </label>}
         {!login && !forgot && <label>
-          {register ? `激活码${emailEnabled ? '（可选）' : ''}` : path === '/verify' ? '邮箱验证码' : '重置码'}
-          <input name="code" required={!register || !emailEnabled} autoComplete="one-time-code" defaultValue={params.get('code') || ''} />
-          {register && <small>{emailEnabled ? '留空将发送邮箱验证码。' : '邀请测试期间，请向管理员获取激活码。'}</small>}
+          {register ? '邀请码' : path === '/verify' ? '邮箱验证码' : '重置码'}
+          <input name="code" required pattern=".*\S.*" autoComplete={register ? 'off' : 'one-time-code'} defaultValue={params.get('code') || ''} />
+          {register && <small>请向管理员获取邀请码。{emailEnabled && '提交后请查收邮箱验证码。'}</small>}
         </label>}
-        <button className="btn primary" disabled={busy}>{busy ? '提交中…' : forgot ? '发送重置码' : titles[path]} <ArrowRight /></button>
+        <Cap key={attempt} onToken={setToken} />
+        <button className="btn primary" disabled={busy || !token}>{busy ? '提交中…' : forgot ? '发送重置码' : titles[path]} <ArrowRight /></button>
       </form>}
     {error && <p role="alert">{error}</p>}
     <div className="sp-between">

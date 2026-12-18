@@ -13,10 +13,12 @@ var cloudFiles embed.FS
 
 func (g *Gateway) registerCloud(mux *http.ServeMux) {
 	static, _ := fs.Sub(cloudFiles, "cloudstatic")
+	mux.HandleFunc("POST /cloud/cap/challenge", g.capHandler)
+	mux.HandleFunc("POST /cloud/cap/redeem", g.capHandler)
 	mux.Handle("GET /cloud-assets/", http.FileServerFS(static))
 	for _, path := range []string{"/{$}", "/login", "/register", "/verify", "/forgot", "/reset", "/docs", "/dashboard", "/dashboard/"} {
 		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'")
+			w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'")
 			http.ServeFileFS(w, r, static, "index.html")
 		})
 	}

@@ -99,7 +99,7 @@ func openDB(dsn string) (*sql.DB, error) {
 	}
 	tx, err := db.Begin()
 	if err == nil {
-		if _, err = tx.Exec(schema + cloudSchema + authSchema + resourceSchema + orderSchema + billingSchema); err == nil {
+		if _, err = tx.Exec(schema + cloudSchema + authSchema + resourceSchema + orderSchema + billingSchema + capSchema); err == nil {
 			err = tx.Commit()
 		} else {
 			_ = tx.Rollback()
