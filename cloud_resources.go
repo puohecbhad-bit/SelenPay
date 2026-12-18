@@ -187,7 +187,13 @@ func (g *Gateway) cloudResources(w http.ResponseWriter, r *http.Request, u cloud
 		return
 	case "/cloud/shop":
 		var s Shop
-		if dec.Decode(&s) != nil || !validResourceShop(s) {
+		if dec.Decode(&s) != nil {
+			break
+		}
+		if s.ID == "" || strings.Contains(s.Goods, "://") {
+			s.Goods = shopGoodsID(s.Base, s.Goods)
+		}
+		if !validResourceShop(s) {
 			break
 		}
 		if s.ID == "" {

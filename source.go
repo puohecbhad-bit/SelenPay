@@ -18,14 +18,18 @@ func (g *Gateway) registerCloud(mux *http.ServeMux) {
 	mux.Handle("GET /cloud-assets/", http.FileServerFS(static))
 	for _, path := range []string{"/{$}", "/login", "/register", "/verify", "/forgot", "/reset", "/docs", "/dashboard", "/dashboard/"} {
 		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'")
+			frames := "frame-src 'none'; "
+			if r.URL.Path == "/dashboard/shops" || r.URL.Path == "/dashboard/shops/" {
+				frames = "frame-src https://catfk.com https://www.shuzifa.com; "
+			}
+			w.Header().Set("Content-Security-Policy", frames+"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'")
 			http.ServeFileFS(w, r, static, "index.html")
 		})
 	}
 	for _, route := range []string{"GET /admin/cloud", "POST /admin/code", "POST /admin/account"} {
 		mux.HandleFunc(route, g.adminAccess(g.cloudAdmin))
 	}
-	for _, route := range []string{"GET /cloud/config", "POST /cloud/register", "POST /cloud/verify", "POST /cloud/login", "POST /cloud/logout", "POST /cloud/forgot", "POST /cloud/reset", "GET /cloud/state", "GET /cloud/orders", "GET /cloud/logs", "POST /cloud/check", "POST /cloud/resend", "POST /cloud/shop", "POST /cloud/app", "POST /cloud/probe", "POST /cloud/domain", "POST /cloud/redeem"} {
+	for _, route := range []string{"GET /cloud/config", "POST /cloud/register", "POST /cloud/verify", "POST /cloud/login", "POST /cloud/logout", "POST /cloud/forgot", "POST /cloud/reset", "GET /cloud/state", "GET /cloud/orders", "GET /cloud/logs", "POST /cloud/check", "POST /cloud/resend", "POST /cloud/shop", "POST /cloud/app", "POST /cloud/inspect", "POST /cloud/probe", "POST /cloud/domain", "POST /cloud/redeem"} {
 		mux.HandleFunc(route, g.cloudAPI)
 	}
 }
@@ -54,6 +58,8 @@ func (g *Gateway) cloudAPI(w http.ResponseWriter, r *http.Request) {
 		g.cloudOrders(w, r, u)
 	case "/cloud/shop", "/cloud/app", "/cloud/domain", "/cloud/probe":
 		g.cloudResources(w, r, u)
+	case "/cloud/inspect":
+		g.inspectShop(w, r, u)
 	case "/cloud/redeem":
 		g.cloudRedeem(w, r, u)
 	default:

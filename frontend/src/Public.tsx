@@ -148,7 +148,9 @@ function Docs() {
       <h2>01　连接店铺和应用</h2>
       <CopyValue label="网关地址 · PUBLIC_URL" value={location.origin} />
       <ol>
-        <li>在<a href="/dashboard/shops">店铺管理</a>新建店铺，选择数字发（<code>https://www.shuzifa.com/shopApi</code>）或 CatFK（<code>https://catfk.com/shopApi</code>）。两者共用 shopApi 接口，请填写所选平台的登录码和商品 ID。登录码不能跨平台使用，已有店铺不能更换平台。</li>
+        <li>在<a href="/dashboard/shops">店铺管理</a>新建店铺，选择数字发（<code>https://www.shuzifa.com/shopApi</code>）或 CatFK（<code>https://catfk.com/shopApi</code>）。已有店铺不能更换平台，登录码不能跨平台使用。</li>
+        <li>如需创建商品，点击“商家中心”，在官方页面登录并创建商品。若窗口内无法登录，请在新标签打开。SelenPay 不读取官方页面的登录信息。</li>
+        <li>返回配置，自行填写获准使用的店铺登录码，以及同平台的完整 <code>/item/商品ID</code> 链接或商品 ID。可手动配置，也可点击“自动检测”，选择可用渠道查看试算。检测不会推算费率或自动保存，请按平台实际收费填写费率和最低费用。</li>
         <li>支付宝 PC（1）、微信 Native（4）、微信 JSPay（5）分别建店，保存后探测商品和支付渠道。</li>
         <li>在<a href="/dashboard/apps">应用管理</a>添加回调与返回域名，按提示配置 DNS TXT 并验证。绑定店铺、选择支付方式，保存 PID 和仅显示一次的 KEY。密钥只保存在服务端。</li>
         <li>TokenRouter 选择 EasyPay，apiBase 填网关地址，pid 和 pkey 填应用凭据。业务站点通知路径为 <code>/api/v1/payment/webhook/easypay</code>，返回路径为 <code>/payment/result</code>。关闭重复手续费和退款，推荐页面跳转模式。</li>

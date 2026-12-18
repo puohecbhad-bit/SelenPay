@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Boxes, KeyRound, Pencil, Plus, Radio, Store, X } from 'lucide-react'
+import { ArrowLeft, Boxes, ExternalLink, KeyRound, Pencil, Plus, Radio, Store, X } from 'lucide-react'
 import { api, type App, type PageProps, type Shop } from './api'
 import { CopyValue } from './ui'
 import './apps.css'
@@ -7,6 +7,10 @@ import './apps.css'
 const shuzifa = 'https://www.shuzifa.com/shopApi'
 const catfk = 'https://catfk.com/shopApi'
 const platforms = new Map([[shuzifa, '数字发'], [catfk, 'CatFK']])
+const merchantPages = new Map([
+  [shuzifa, 'https://www.shuzifa.com/merchant/dashboard/workplace'],
+  [catfk, 'https://catfk.com/merchant'],
+])
 const platformName = (base: string) => platforms.get(base) ?? base
 const channels: Record<string, string> = { '1': '支付宝 PC', '4': '微信 Native', '5': '微信 JSPay' }
 const methods: Record<string, string> = { wxpay: '微信支付', alipay: '支付宝' }
@@ -23,27 +27,146 @@ const fees = [
   ['single', '单笔限额（元）'], ['daily', '每日限额（元）'],
 ] as const
 
-function ShopFields({ shop }: { shop: Shop }) {
+type Inspection = {
+  goods: string
+  name: string
+  minimum_quantity: number
+  stock: number | null
+  channels: {
+    id: string; name: string; unit: string; quantity: number
+    principal: string; total: string; fee: string
+  }[]
+}
+
+function productId(base: string, goods: string) {
+  if (/^[A-Za-z0-9_-]{1,128}$/.test(goods)) return goods
+  const match = goods.match(/^https:\/\/([A-Za-z0-9.]+)\/item\/([A-Za-z0-9_-]{1,128})\/?(?:[?#].*)?$/)
+  const host = new URL(base).hostname.replace(/^www\./, '')
+  if (!match || ![host, `www.${host}`].includes(match[1].toLowerCase())) {
+    throw new Error(`请输入商品 ID 或 ${platformName(base)} 的完整 /item/ 商品链接。`)
+  }
+  return match[2]
+}
+
+function MerchantCenter({ base, close }: { base: string; close: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const url = merchantPages.get(base)
+  useEffect(() => { dialog.current?.showModal() }, [])
+  if (!url) return null
+  return <dialog ref={dialog} className="card merchant-center" aria-labelledby="merchant-title"
+    onCancel={event => { event.stopPropagation(); close() }}>
+    <div className="sp-between">
+      <div>
+        <h2 id="merchant-title">{platformName(base)}商家中心</h2>
+        <small>{new URL(url).hostname}</small>
+      </div>
+      <div className="row">
+        <a className="btn" href={url} target="_blank" rel="noopener noreferrer">在新标签打开<ExternalLink /></a>
+        <button type="button" className="btn primary" onClick={close}><ArrowLeft />返回配置</button>
+      </div>
+    </div>
+    <p className="muted">请在官方页面登录并创建商品，然后返回配置。SelenPay 不读取官方页面的登录信息。若页面无法加载或登录，请在新标签打开。</p>
+    <iframe title={`${platformName(base)}官方商家中心`} src={url}
+      sandbox="allow-scripts allow-forms allow-same-origin allow-popups" referrerPolicy="no-referrer" />
+  </dialog>
+}
+
+function ShopFields({ shop, inspecting, setInspecting }: {
+  shop: Shop; inspecting: boolean; setInspecting: (busy: boolean) => void
+}) {
   const [base, setBase] = useState(shop.base)
+  const [merchant, setMerchant] = useState(false)
+  const [name, setName] = useState<string | undefined>(shop.name)
+  const [goods, setGoods] = useState(shop.goods)
+  const [channel, setChannel] = useState(shop.channel)
+  const [result, setResult] = useState<Inspection>()
+  const [error, setError] = useState('')
+  const tokenInput = useRef<HTMLInputElement>(null)
+  const revision = useRef(0)
+  const quote = result?.channels.find(item => item.id === channel)
+  function invalidate() {
+    revision.current++
+    setInspecting(false)
+    setError('')
+    setResult(undefined)
+    if (result) setChannel(shop.channel)
+  }
+  async function inspect() {
+    const token = tokenInput.current?.value ?? ''
+    const input = goods.trim()
+    const request = ++revision.current
+    setInspecting(true)
+    setError('')
+    try {
+      if (!platforms.has(base) || !token.trim()) throw new Error('请填写当前平台的店铺登录码。')
+      productId(base, input)
+      const data = await api<Inspection>('/cloud/inspect', { base, token, goods: input })
+      if (request !== revision.current) return
+      setGoods(data.goods)
+      setName(previous => previous?.trim() ? previous : undefined)
+      setResult(data)
+      setChannel(data.channels.find(item => item.id === channel)?.id ?? data.channels[0]?.id ?? shop.channel)
+    } catch (error) {
+      if (request !== revision.current) return
+      setResult(undefined)
+      setError((error as Error).message)
+    } finally {
+      if (request === revision.current) setInspecting(false)
+    }
+  }
   return <>
+    <label>店铺名称<input name="name" required value={name ?? result?.name ?? ''}
+      onChange={event => setName(event.target.value)} placeholder={shop.id ? '' : '可手动填写或通过自动检测获取'} /></label>
     <label>店铺平台
       {shop.id ? <input readOnly value={platformName(shop.base)} /> :
-        <select name="base" value={base} onChange={event => setBase(event.target.value)}>
+        <select name="base" value={base} onChange={event => {
+          invalidate()
+          setGoods('')
+          setBase(event.target.value)
+        }}>
           {Array.from(platforms, ([url, name]) => <option key={url} value={url}>{name}</option>)}
         </select>}
       <small>{base}</small>
-      <small>{shop.id ? '已有店铺不能更换平台。如需切换，请新建店铺。' : '切换平台会清空已填写的登录码。'}</small>
+      <small>{shop.id ? '已有店铺不能更换平台。如需切换，请新建店铺。' : '切换平台会清空登录码、商品和检测结果。'}</small>
       {base === catfk && <small>CatFK 单笔本金须低于 ¥100，手续费不计入此限制。</small>}
     </label>
+    {!shop.id && <div className="merchant-entry">
+      <button type="button" className="btn" onClick={() => setMerchant(true)}><Store />商家中心</button>
+      <small>可在官方页面登录并创建商品。返回后，请自行填写获准使用的店铺登录码和商品链接或 ID。</small>
+      {merchant && <MerchantCenter base={base} close={() => setMerchant(false)} />}
+    </div>}
     <label>{platformName(base)}登录码
-      <input key={base} type="password" name="token" required={!shop.id} autoComplete="new-password"
+      <input key={base} ref={tokenInput} type="password" name="token" required={!shop.id} autoComplete="new-password"
+        onChange={invalidate}
         placeholder={shop.id ? '留空保留原登录码' : '输入完整登录码'} />
     </label>
+    <div className="product-entry">
+      <label>{shop.id ? '商品 ID' : '商品链接或 ID'}
+        <input required name="goods" value={goods} onChange={event => { invalidate(); setGoods(event.target.value) }} />
+      </label>
+      {!shop.id && <button type="button" className="btn" disabled={inspecting} onClick={inspect}>
+        <Radio />{inspecting ? '检测中…' : '自动检测'}
+      </button>}
+    </div>
+    {error && <small role="alert">{error}</small>}
+    <label>支付渠道<select name="channel" value={channel} onChange={event => setChannel(event.target.value)}>
+      {result?.channels.length
+        ? result.channels.map(item => <option key={item.id} value={item.id}>{item.name}（{item.id}）</option>)
+        : Object.entries(channels).map(([id, name]) => <option value={id} key={id}>{name}（{id}）</option>)}
+    </select></label>
+    {result && <section className="shop-quote" aria-live="polite">
+      <div className="sp-between">
+        <b>{result.name}</b>
+        <button type="button" className="btn" onClick={invalidate}>手动配置</button>
+      </div>
+      <small>最低购买量 {result.minimum_quantity} · 库存 {result.stock ?? '未知'}</small>
+      {quote ? <>
+        <div>{quote.name} · 单价 ¥{quote.unit} × {quote.quantity}</div>
+        <div className="sp-between"><span>本金 ¥{quote.principal}</span><span>手续费 ¥{quote.fee}</span><b>合计 ¥{quote.total}</b></div>
+        <small>本次试算仅供参考。请按平台实际收费填写费率和最低费用，确认后手动保存。</small>
+      </> : <small>未检测到可用渠道，请核对商品或手动配置。</small>}
+    </section>}
     <div className="grid">
-      <label>商品 ID<input required name="goods" defaultValue={shop.goods} /></label>
-      <label>支付渠道<select name="channel" defaultValue={shop.channel}>
-        {Object.entries(channels).map(([id, name]) => <option value={id} key={id}>{name}（{id}）</option>)}
-      </select></label>
       {fees.map(([field, title]) => <label key={field}>{title}
         <input type="number" min="0" step="0.01" required name={field} defaultValue={shop[field]}
           max={field === 'rate' || field === 'minimum' ? 100 : undefined} />
@@ -136,11 +259,13 @@ function Editor({ item, shops, close, refresh }: {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [credentials, setCredentials] = useState<Credentials>()
+  const [inspecting, setInspecting] = useState(false)
   const isApp = 'pid' in item
   const exists = isApp ? item.pid : item.id
   useEffect(() => { dialog.current?.showModal() }, [])
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (busy || inspecting) return
     const form = new FormData(event.currentTarget)
     const read = (key: string) => String(form.get(key) ?? '').trim()
     const common = { name: read('name'), enabled: form.has('enabled') }
@@ -171,7 +296,8 @@ function Editor({ item, shops, close, refresh }: {
         if (!platforms.has(base)) throw new Error('请选择数字发或 CatFK 店铺。')
         await api('/cloud/shop', {
           ...common, id: item.id, base, token: String(form.get('token') ?? ''),
-          goods: read('goods'), channel: read('channel'), priority: Number(read('priority')),
+          goods: item.id ? read('goods') : productId(base, read('goods')),
+          channel: read('channel'), priority: Number(read('priority')),
           rate: read('rate'), minimum: read('minimum'), daily: read('daily'), single: read('single'),
         })
         close()
@@ -196,13 +322,15 @@ function Editor({ item, shops, close, refresh }: {
         <h2 id="editor-title">{exists ? '编辑' : '新建'}{isApp ? '应用' : '店铺'}</h2>
         <button className="btn" type="button" disabled={busy} aria-label="关闭" onClick={close}><X /></button>
       </div>
-      <label>{isApp ? '应用' : '店铺'}名称<input name="name" required defaultValue={item.name} /></label>
-      {isApp ? <AppFields app={item} shops={shops} /> : <ShopFields shop={item} />}
+      {isApp ? <>
+        <label>应用名称<input name="name" required defaultValue={item.name} /></label>
+        <AppFields app={item} shops={shops} />
+      </> : <ShopFields shop={item} inspecting={inspecting} setInspecting={setInspecting} />}
       <label><input type="checkbox" name="enabled" defaultChecked={item.enabled} />启用{isApp ? '应用' : '店铺'}</label>
       <small>取消启用后保存即可停用，历史订单仍可查单。</small>
       {error && <p role="alert">{error}</p>}
       <div className="sp-between">
-        <button className="btn primary" disabled={busy}>{busy ? '保存中…' : '保存配置'}</button>
+        <button className="btn primary" disabled={busy || inspecting}>{busy ? '保存中…' : '保存配置'}</button>
         {isApp && exists && <button className="btn danger" id="rotate" disabled={busy}><KeyRound />保存并重置密钥</button>}
       </div>
     </form>}
