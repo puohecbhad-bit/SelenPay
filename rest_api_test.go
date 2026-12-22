@@ -124,6 +124,31 @@ func TestRESTIdempotencyAndLookupModes(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, w.Code)
 }
 
+func TestRESTRejectsInvalidLookupAndCreateJSON(t *testing.T) {
+	f := setup(t)
+	h := f.g.handler()
+	created := restCall(t, h, http.MethodPost, "/api/v1/payments", f.merchant.PID, f.merchant.Key, restPaymentBody("rest-query-validation", "充值"))
+	require.Equal(t, http.StatusOK, created.Code, created.Body.String())
+	trade := restJSON(t, created)["trade_no"].(string)
+
+	for _, query := range []string{"?by=", "?by=trade_no&by=out_trade_no"} {
+		w := restCall(t, h, http.MethodGet, "/api/v1/payments/"+trade+query, f.merchant.PID, f.merchant.Key, nil)
+		require.Equal(t, http.StatusBadRequest, w.Code, query+" "+w.Body.String())
+	}
+
+	for _, raw := range []string{
+		`{"OutTradeNo":"rest-case-variant","type":"wxpay","money":"1.00","name":"充值"}`,
+		`{"out_trade_no":"rest-duplicate-key","type":"wxpay","money":"1.00","money":"10.00","name":"充值"}`,
+	} {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/payments", strings.NewReader(raw))
+		req.Header.Set("Authorization", "Bearer "+f.merchant.PID+":"+f.merchant.Key)
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		require.Equal(t, http.StatusBadRequest, w.Code, raw)
+	}
+}
+
 func TestRESTPaidAndExpiredResponsesHidePaymentCapabilities(t *testing.T) {
 	t.Run("paid", func(t *testing.T) {
 		f := setup(t)

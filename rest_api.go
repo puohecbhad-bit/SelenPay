@@ -8,6 +8,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -92,8 +93,48 @@ func restDecodeCreateRequest(r *http.Request, req *restCreatePaymentRequest) err
 		return errRestInvalidJSON
 	}
 	inner := json.NewDecoder(bytes.NewReader(raw))
-	inner.DisallowUnknownFields()
-	if err := inner.Decode(req); err != nil {
+	token, err := inner.Token()
+	if err != nil || token != json.Delim('{') {
+		return errRestInvalidJSON
+	}
+	seen := make(map[string]bool)
+	for inner.More() {
+		token, err := inner.Token()
+		key, ok := token.(string)
+		if err != nil || !ok || seen[key] {
+			return errRestInvalidJSON
+		}
+		seen[key] = true
+
+		var value string
+		token, err = inner.Token()
+		if err != nil {
+			return errRestInvalidJSON
+		}
+		value, ok = token.(string)
+		if !ok {
+			return errRestInvalidJSON
+		}
+		switch key {
+		case "out_trade_no":
+			req.OutTradeNo = value
+		case "type":
+			req.Type = value
+		case "money":
+			req.Money = value
+		case "name":
+			req.Name = value
+		case "notify_url":
+			req.NotifyURL = value
+		case "return_url":
+			req.ReturnURL = value
+		case "param":
+			req.Param = value
+		default:
+			return errRestInvalidJSON
+		}
+	}
+	if _, err := inner.Token(); err != nil {
 		return errRestInvalidJSON
 	}
 	if err := inner.Decode(&struct{}{}); err != io.EOF {
@@ -254,10 +295,19 @@ func (g *Gateway) restGetPayment(w http.ResponseWriter, r *http.Request) {
 		restError(w, http.StatusBadRequest, "invalid_id", "订单号无效")
 		return
 	}
-	by := r.URL.Query().Get("by")
-	if by != "" && by != "trade_no" && by != "out_trade_no" {
+	q, parseErr := url.ParseQuery(r.URL.RawQuery)
+	if parseErr != nil {
 		restError(w, http.StatusBadRequest, "invalid_query", "查询方式无效")
 		return
+	}
+	values, present := q["by"]
+	if present && (len(values) != 1 || (values[0] != "trade_no" && values[0] != "out_trade_no")) {
+		restError(w, http.StatusBadRequest, "invalid_query", "查询方式无效")
+		return
+	}
+	by := ""
+	if present {
+		by = values[0]
 	}
 
 	var (
