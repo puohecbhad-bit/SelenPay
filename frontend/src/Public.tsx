@@ -170,7 +170,7 @@ function Docs() {
   return <Reader title="易支付 V1 接入文档"
     intro="从连接第一家店铺到验收第一笔订单。已有易支付客户端可直接配置网关，自己开发的服务端可运行 Python 示例。"
     contents={[['start', '注册与开店'], ['gateway', 'AI Gateway 接入范本'], ['domains', '域名与应用'], ['amount', '分流、费用与限额'],
-      ['api', '下单接口'], ['query', '查询接口'], ['sign', '签名与幂等'], ['notify', '回调与对账'],
+      ['api', '下单接口'], ['query', '查询接口'], ['rest', 'REST JSON 接口'], ['sign', '签名与幂等'], ['notify', '回调与对账'],
       ['example', 'Python 示例'], ['checklist', '上线验收'], ['troubleshooting', '常见故障']]}>
     <section id="start" className="card stack">
       <h2>01　注册与开店</h2>
@@ -308,6 +308,28 @@ function Docs() {
       </tbody></table></div>
       <p><strong>orders · 商户列表。</strong>可选 <code>page</code> 从 1 开始，<code>limit</code> 为 1–50，默认或超范围时取 20。按创建时间和网关单号倒序返回 code、msg、data 数组和本页条数 count。各行含上表字段及 <code>state</code>（creating、pending、unknown、paid、expired），不含逐行 code 或 msg。</p>
       <p><strong>query · 商户信息。</strong>无需附加参数。除 code、msg 外，返回 pid、整数 active（1 启用、0 停用）及历史订单总数 orders。active 不代表套餐额度或渠道可用。SelenPay Cloud 不提供余额、结算、分账、提现、资金托管、代收、退款或上游关单接口。</p>
+    </section>
+    <section id="rest" className="card stack">
+      <h2>REST JSON 接口（链接与二维码）</h2>
+      <p>除易支付 V1 外，自研服务端可使用 REST JSON 接口直接建单与查单，一次获取收银台链接、二维码原文、二维码图片地址与上游支付链接。该接口不替代易支付 V1，也不改变服务端回调格式或技术中间件边界。</p>
+      <div className="table-wrap"><table><thead><tr><th>路径</th><th>方法</th><th>说明</th></tr></thead><tbody>
+        <tr><td><code>/api/v1/payments</code></td><td>POST</td><td>JSON 建单，返回收银台链接、二维码与实付信息（同单号同参数幂等复用）</td></tr>
+        <tr><td><code>/api/v1/payments/{'{id}'}</code></td><td>GET</td><td>按 <code>trade_no</code> 或 <code>out_trade_no</code> 查单（可选 <code>?by=trade_no</code> / <code>?by=out_trade_no</code>）</td></tr>
+      </tbody></table></div>
+      <p>使用请求头 <code>Authorization: Bearer &lt;pid&gt;:&lt;key&gt;</code> 认证，复用意支付应用 PID 与密钥，密钥不进入网址查询串。仅限服务端调用，勿在浏览器暴露密钥。建单要求 <code>Content-Type: application/json</code>，拒绝未知字段与多余内容，并受同一域名白名单与套餐配额约束。</p>
+      <pre><code>{`curl --silent --show-error --request POST "$PUBLIC_URL/api/v1/payments" \\
+  -H "Authorization: Bearer $PID:$KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{"out_trade_no":"demo-rest-001","type":"wxpay","money":"10.00","name":"账户充值","notify_url":"https://merchant.example/notify"}'`}</code></pre>
+      <div className="table-wrap"><table><thead><tr><th>返回字段</th><th>含义</th></tr></thead><tbody>
+        <tr><td><code>pid</code>、<code>trade_no</code>、<code>out_trade_no</code></td><td>应用 PID、网关单号、商户单号。</td></tr>
+        <tr><td><code>state</code></td><td>订单状态：<code>pending</code>（待付）、<code>paid</code>（已付）、<code>expired</code>（已过期）。创建中或待核实时返回 HTTP 409。</td></tr>
+        <tr><td><code>money</code>、<code>fee</code>、<code>pay_amount</code></td><td>商户本金、渠道费用与实付金额（两位小数人民币字符串）。</td></tr>
+        <tr><td><code>pay_url</code>、<code>checkout_url</code></td><td>SelenPay 收银台地址与上游直付地址；仅在 <code>state=pending</code> 且未过期时返回，否则为空串。</td></tr>
+        <tr><td><code>qr_code</code>、<code>qr_image_url</code></td><td>上游二维码原文与 <code>/qr/{'{token}'}</code> PNG 图片地址；仅待付且成功提取二维码时返回，否则为空串。</td></tr>
+        <tr><td><code>created_at</code>、<code>expires_at</code>、<code>paid_at</code></td><td>Unix 秒级时间戳；未确认付款时 <code>paid_at</code> 为 <code>null</code>。</td></tr>
+      </tbody></table></div>
+      <p>所有错误响应统一返回 HTTP 4xx/5xx 与 <code>{'{"error":{"code":"...","message":"..."}}'}</code>。请勿仅凭用户打开或跳转收银台判定入账，仍须以签名回调加服务端查单为准。</p>
     </section>
     <section id="sign" className="card stack">
       <h2>06　签名与幂等</h2>

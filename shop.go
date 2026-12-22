@@ -197,6 +197,8 @@ func (a *adapter) quote(ctx context.Context, s Shop, n int64) (int, string, int6
 var errCatFKLimit = errors.New("订单本金超过所选 CatFK 店铺配置的保证金额度，请降低金额或选择其他渠道")
 
 var errUnknown = errors.New("建单结果待核实，请勿重复付款")
+var errOrderConflict = errors.New("订单号已被其他请求使用")
+var errOrderFinished = errors.New("订单已结束，请查询订单状态")
 
 func (g *Gateway) existing(o Order) (Order, error) {
 	old, err := g.order("pid=$1 AND merchant_ref=$2", o.PID, o.Out)
@@ -204,13 +206,13 @@ func (g *Gateway) existing(o Order) (Order, error) {
 		return old, err
 	}
 	if old.Money != o.Money || old.Type != o.Type || old.Name != o.Name || old.NotifyURL != o.NotifyURL || old.ReturnURL != o.ReturnURL || old.Param != o.Param {
-		return old, errors.New("订单号已被其他请求使用")
+		return old, errOrderConflict
 	}
 	if old.State == "unknown" || old.State == "creating" {
 		return old, errUnknown
 	}
 	if old.State != "pending" || old.Created+900 <= time.Now().Unix() {
-		return old, errors.New("订单已结束，请查询订单状态")
+		return old, errOrderFinished
 	}
 	return old, nil
 }

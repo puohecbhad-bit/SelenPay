@@ -87,6 +87,8 @@ func (g *Gateway) handler() http.Handler {
 	for _, route := range []string{"GET /submit.php", "POST /submit.php", "POST /mapi.php", "GET /api.php", "POST /api.php"} {
 		mux.HandleFunc(route, g.epay)
 	}
+	mux.HandleFunc("POST /api/v1/payments", g.restCreatePayment)
+	mux.HandleFunc("GET /api/v1/payments/{id}", g.restGetPayment)
 	for _, route := range []string{"POST /admin/login", "POST /admin/logout", "GET /admin/state", "POST /admin/shop", "POST /admin/merchant", "POST /admin/probe", "POST /admin/check", "POST /admin/resend"} {
 		mux.HandleFunc(route, g.adminAccess(g.admin))
 	}

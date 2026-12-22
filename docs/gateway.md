@@ -49,6 +49,24 @@ SelenPay Cloud 与数字发、云猫寄售（CatFK）不存在隶属、代理、
 | `/api.php?act=orders` | GET 或 POST，pid、key、page、limit | 商户订单列表 data，页码从 1 开始，默认每页 20，最多 50 |
 | `/api.php?act=query` | GET 或 POST，pid、key | 商户 pid、active 和订单总数 orders |
 
+## REST JSON 接口（链接与二维码）
+
+除易支付 V1 外，SelenPay Cloud 提供简洁的 REST JSON 接口，适合自研服务端直接建单并获取收银台链接、二维码原文、二维码图片地址与上游支付链接。不改变既有易支付 V1 协议，也不改变回调格式与服务边界（不经手、不保管、不结算商户资金）。
+
+- **认证**：HTTP 请求头 `Authorization: Bearer <pid>:<key>`，复用意支付应用 PID 与密钥，密钥不进入 URL 查询串。仅允许服务端调用，勿暴露给浏览器。
+- **建单**：`POST /api/v1/payments`（`Content-Type: application/json`，拒绝未知字段与多余内容），启用中的商户可调用。
+  - 请求体：`out_trade_no`、`type`（`wxpay`/`alipay`）、`money`（两位小数人民币本金）、`name`，可选 `notify_url`、`return_url`、`param`（受应用固定地址与已验证域名白名单约束）。
+- **查单**：`GET /api/v1/payments/{id}`（可选 `?by=trade_no` 或 `?by=out_trade_no`，缺省先按 `trade_no` 再按 `out_trade_no` 匹配），停用商户仍可查询历史订单。
+- **返回字段**：`pid`、`trade_no`、`out_trade_no`、`name`、`type`、`state`（`pending`/`paid`/`expired`）、`money`、`fee`、`pay_amount`、`param`、`pay_url`（收银台地址）、`qr_code`（上游二维码原文，提取失败时为空）、`qr_image_url`（`/qr/{token}` PNG 图片地址，仅 `qr_code` 非空时提供）、`checkout_url`（上游收银地址）、`created_at`、`expires_at`、`paid_at`（未付为 `null`）。
+- **隐私与过期**：仅 `state=pending` 且未过 15 分钟有效期时返回 `pay_url`、`qr_code`、`qr_image_url` 和 `checkout_url`；已支付或已过期统一返回空串。创建中或待核实订单返回 HTTP `409`。错误统一返回 `{"error":{"code":"...","message":"..."}}`。
+
+```sh
+curl --silent --show-error --request POST "$PUBLIC_URL/api/v1/payments" \
+  -H "Authorization: Bearer $PID:$KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"out_trade_no":"demo-rest-001","type":"wxpay","money":"10.00","name":"账户充值","notify_url":"https://merchant.example/notify"}'
+```
+
 下单传 `pid`、`type`（wxpay 或 alipay）、`out_trade_no`、`notify_url`、`name`、`money`、`sign`、`sign_type=MD5`。支持 `return_url`、`clientip`、`device` 和 `param`。回调和返回地址必须使用已授权的 HTTPS 域名。商户订单号限 1 至 128 个 ASCII 字母、数字、下划线、点、冒号或短横线。使用同一 PID 与商户订单号重试时，金额、名称、方式、回调、跳转和附加参数须保持一致。成功的 JSON 响应使用 code=1，业务错误使用 code=-1，页面跳转失败也返回 JSON。
 
 签名时排除 sign、sign_type 和空值，把其余字段按键名 ASCII 升序排列。用 & 连接未编码的 key=value，末尾直接追加商户密钥。对 UTF-8 字节计算 MD5，取小写十六进制。发送时再对表单编码。以下 Python 示例从环境变量读取商户配置，生成跳转地址，不自动发送请求。
