@@ -22,12 +22,21 @@ import (
 type Gateway struct {
 	db                 *sql.DB
 	origin, adminToken string
+	now                func() time.Time
+	checkinRoll        func() (int, error)
 	callbacks          *http.Client
 	adapters           sync.Map
 	shopHealth         sync.Map
 	confirmChecks      sync.Map
 	wakeMu             sync.Mutex
 	wake               chan struct{}
+}
+
+func (g *Gateway) currentTime() time.Time {
+	if g.now != nil {
+		return g.now()
+	}
+	return time.Now()
 }
 
 func isPostgres(dsn string) bool {

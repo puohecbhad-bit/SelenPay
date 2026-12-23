@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 )
 
 var errScope = errors.New("payment scope changed")
@@ -18,10 +17,12 @@ func (g *Gateway) routingShops(o Order) ([]Shop, error) {
 	}
 	if uid != "" {
 		u, err := loadAccount(g.db, uid)
-		if err != nil || !u.active() || o.app == nil {
+		now := g.currentTime()
+		if err != nil || !u.activeAt(now) || o.app == nil {
 			return nil, errScope
 		}
-		if n, err := g.usage(uid); err != nil || n >= u.limits().Quota {
+		limit, limitErr := g.effectiveQuota(g.db, u, now)
+		if n, err := g.usageAt(uid, now); err != nil || limitErr != nil || n >= limit {
 			return nil, errScope
 		}
 	}
@@ -96,7 +97,8 @@ func (g *Gateway) lockScope(tx *sql.Tx, o *Order, s Shop) (string, error) {
 		return "", err
 	}
 	u, err := loadAccount(tx, uid)
-	if err != nil || !u.active() {
+	now := g.currentTime()
+	if err != nil || !u.activeAt(now) {
 		return "", errScope
 	}
 	var raw string
@@ -105,8 +107,9 @@ func (g *Gateway) lockScope(tx *sql.Tx, o *Order, s Shop) (string, error) {
 	}
 	var count int
 	// Pending checkouts reserve one slot until their payment window closes.
-	err = tx.QueryRow("SELECT COUNT(*) FROM cloud_meter WHERE uid=$1 AND (paid>=$2 OR (paid=0 AND created>$3))", uid, monthStart(), time.Now().Unix()-900).Scan(&count)
-	if err != nil || count >= u.limits().Quota {
+	err = tx.QueryRow("SELECT COUNT(*) FROM cloud_meter WHERE uid=$1 AND (paid>=$2 OR (paid=0 AND created>$3))", uid, monthStartAt(now), now.Unix()-900).Scan(&count)
+	limit, limitErr := g.effectiveQuota(tx, u, now)
+	if err != nil || limitErr != nil || count >= limit {
 		return "", errScope
 	}
 	return uid, nil

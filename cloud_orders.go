@@ -105,7 +105,12 @@ func (g *Gateway) orderState(u cloudAccount) (result, error) {
 		s.Token = ""
 		views = append(views, shopView{s, has})
 	}
-	used, err := g.usage(u.ID)
+	now := g.currentTime()
+	used, err := g.usageAt(u.ID, now)
+	if err != nil {
+		return nil, err
+	}
+	checkinSummary, err := g.loadCheckinSummary(u.ID, now)
 	if err != nil {
 		return nil, err
 	}
@@ -122,7 +127,7 @@ func (g *Gateway) orderState(u cloudAccount) (result, error) {
 		return nil, err
 	}
 	l := u.limits()
-	return result{"fee_defaults": feeDefaults, "email": u.Email, "plan": u.Plan, "expires": u.Expires, "used": used, "quota": l.Quota, "max_apps": l.Apps, "max_shops": l.Shops, "apps": apps, "shops": views, "orders": orders, "logs": logs, "stats": stats}, nil
+	return result{"fee_defaults": feeDefaults, "email": u.Email, "plan": u.Plan, "expires": u.Expires, "used": used, "quota": l.Quota + checkinSummary.bonus, "base_quota": l.Quota, "bonus_quota": checkinSummary.bonus, "checkin": checkinSummary.checkin, "max_apps": l.Apps, "max_shops": l.Shops, "apps": apps, "shops": views, "orders": orders, "logs": logs, "stats": stats}, nil
 }
 
 func (g *Gateway) cloudOrders(w http.ResponseWriter, r *http.Request, u cloudAccount) {

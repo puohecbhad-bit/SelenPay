@@ -139,13 +139,19 @@ func (g *Gateway) billingUsers(w http.ResponseWriter) {
 		return
 	}
 	users := make([]result, 0, len(accounts))
+	now := g.currentTime()
 	for _, u := range accounts {
-		used, err := g.usage(u.ID)
+		used, err := g.usageAt(u.ID, now)
 		if err != nil {
 			billingError(w, err)
 			return
 		}
-		users = append(users, result{"id": u.ID, "email": u.Email, "plan": u.Plan, "expires": u.Expires, "disabled": u.Disabled, "used": used, "quota": u.limits().Quota})
+		quota, err := g.effectiveQuota(g.db, u, now)
+		if err != nil {
+			billingError(w, err)
+			return
+		}
+		users = append(users, result{"id": u.ID, "email": u.Email, "plan": u.Plan, "expires": u.Expires, "disabled": u.Disabled, "used": used, "quota": quota})
 	}
 	respond(w, 200, result{"users": users})
 }

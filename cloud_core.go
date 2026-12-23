@@ -44,7 +44,10 @@ func (u cloudAccount) limits() planLimits {
 	return planLimits{}
 }
 func (u cloudAccount) active() bool {
-	return !u.Disabled && u.limits().Quota > 0 && (u.Expires > time.Now().Unix() || (u.Plan == "free" && u.Expires == 0))
+	return u.activeAt(time.Now())
+}
+func (u cloudAccount) activeAt(now time.Time) bool {
+	return !u.Disabled && u.limits().Quota > 0 && (u.Expires > now.Unix() || (u.Plan == "free" && u.Expires == 0))
 }
 
 type rowReader interface{ QueryRow(string, ...any) *sql.Row }
@@ -69,7 +72,7 @@ func ownerOf(db rowReader, kind, id string) (string, error) {
 	return owner, err
 }
 func (g *Gateway) audit(uid, action, object string) {
-	if _, err := g.db.Exec("INSERT INTO cloud_audit(uid,action,object,created) VALUES($1,$2,$3,$4)", uid, action, object, time.Now().Unix()); err != nil {
+	if _, err := g.db.Exec("INSERT INTO cloud_audit(uid,action,object,created) VALUES($1,$2,$3,$4)", uid, action, object, g.currentTime().Unix()); err != nil {
 		log.Print("audit write failed")
 	}
 }
@@ -174,11 +177,17 @@ func (g *Gateway) paymentMerchant(pid string) (Merchant, error) {
 	return m, err
 }
 func monthStart() int64 {
-	now := time.Now().In(time.FixedZone("UTC+8", 8*3600))
+	return monthStartAt(time.Now())
+}
+func monthStartAt(now time.Time) int64 {
+	now = now.In(time.FixedZone("UTC+8", 8*3600))
 	return time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location()).Unix()
 }
 func (g *Gateway) usage(uid string) (int, error) {
+	return g.usageAt(uid, g.currentTime())
+}
+func (g *Gateway) usageAt(uid string, now time.Time) (int, error) {
 	var count int
-	err := g.db.QueryRow("SELECT COUNT(*) FROM cloud_meter WHERE uid=$1 AND paid>=$2", uid, monthStart()).Scan(&count)
+	err := g.db.QueryRow("SELECT COUNT(*) FROM cloud_meter WHERE uid=$1 AND paid>=$2", uid, monthStartAt(now)).Scan(&count)
 	return count, err
 }

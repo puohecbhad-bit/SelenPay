@@ -61,6 +61,17 @@ export interface Log {
   reason: string
 }
 
+export interface CheckinState {
+  checked_in: boolean
+  today: string
+  min_reward: number
+  max_reward: number
+  today_bonus: number
+  month_bonus: number
+  month_days: number
+  streak: number
+}
+
 export interface State {
   fee_defaults: FeeDefaults
   email: string
@@ -68,6 +79,9 @@ export interface State {
   expires: number
   used: number
   quota: number
+  base_quota?: number
+  bonus_quota?: number
+  checkin?: CheckinState
   max_apps: number
   max_shops: number
   apps: App[]

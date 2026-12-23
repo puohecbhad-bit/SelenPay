@@ -5,7 +5,6 @@ import (
 	"io/fs"
 	"mime"
 	"net/http"
-	"time"
 )
 
 //go:embed cloudstatic
@@ -39,7 +38,7 @@ func (g *Gateway) registerCloud(mux *http.ServeMux) {
 	for _, route := range []string{"GET /admin/cloud", "POST /admin/code", "POST /admin/account"} {
 		mux.HandleFunc(route, g.adminAccess(g.cloudAdmin))
 	}
-	for _, route := range []string{"GET /cloud/config", "POST /cloud/register", "POST /cloud/verify", "POST /cloud/login", "POST /cloud/logout", "POST /cloud/forgot", "POST /cloud/reset", "GET /cloud/state", "GET /cloud/orders", "GET /cloud/logs", "POST /cloud/check", "POST /cloud/resend", "POST /cloud/shop", "POST /cloud/app", "POST /cloud/inspect", "POST /cloud/probe", "POST /cloud/domain", "POST /cloud/redeem", "POST /cloud/subscribe", "GET /cloud/subscription"} {
+	for _, route := range []string{"GET /cloud/config", "POST /cloud/register", "POST /cloud/verify", "POST /cloud/login", "POST /cloud/logout", "POST /cloud/forgot", "POST /cloud/reset", "GET /cloud/state", "GET /cloud/orders", "GET /cloud/logs", "POST /cloud/check", "POST /cloud/resend", "POST /cloud/checkin", "POST /cloud/shop", "POST /cloud/app", "POST /cloud/inspect", "POST /cloud/probe", "POST /cloud/domain", "POST /cloud/redeem", "POST /cloud/subscribe", "GET /cloud/subscription"} {
 		mux.HandleFunc(route, g.cloudAPI)
 	}
 }
@@ -59,7 +58,15 @@ func (g *Gateway) cloudAPI(w http.ResponseWriter, r *http.Request) {
 		respond(w, 401, result{"msg": "请重新登录"})
 		return
 	}
-	if r.Method == "POST" && !g.authAllow("action/"+u.ID+r.URL.Path, 60, time.Now().Unix()) {
+	if r.URL.Path == "/cloud/checkin" {
+		if !g.authAllow("checkin/"+u.ID, 20, g.currentTime().Unix()) {
+			respond(w, 429, result{"msg": "操作频繁，请稍后再试"})
+			return
+		}
+		g.cloudCheckin(w, r, u)
+		return
+	}
+	if r.Method == "POST" && !g.authAllow("action/"+u.ID+r.URL.Path, 60, g.currentTime().Unix()) {
 		respond(w, 429, result{"msg": "操作频繁，请稍后再试"})
 		return
 	}
