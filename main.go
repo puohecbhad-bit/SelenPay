@@ -24,6 +24,9 @@ type Gateway struct {
 	origin, adminToken string
 	callbacks          *http.Client
 	adapters           sync.Map
+	confirmChecks      sync.Map
+	wakeMu             sync.Mutex
+	wake               chan struct{}
 }
 
 func isPostgres(dsn string) bool {
@@ -41,6 +44,9 @@ func (g *Gateway) checkout(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		respond(w, 404, result{"msg": "订单不存在"})
 		return
+	}
+	if !strings.HasPrefix(r.URL.Path, "/qr/") && liveConfirmable(o, time.Now().Unix()) {
+		o = g.refreshOrder(r.Context(), o)
 	}
 	expires := o.Created + 900
 	if o.State == "pending" && time.Now().Unix() >= expires {
@@ -144,9 +150,13 @@ func main() {
 		log.Fatal("database initialization failed")
 	}
 	defer db.Close()
-	db.SetMaxIdleConns(3)
 	if isPostgres(dsn) {
-		db.SetMaxOpenConns(12)
+		db.SetMaxOpenConns(24)
+		db.SetMaxIdleConns(12)
+		db.SetConnMaxLifetime(5 * time.Minute)
+	} else {
+		db.SetMaxOpenConns(1)
+		db.SetMaxIdleConns(1)
 	}
 	g := Gateway{db: db, origin: origin, adminToken: admin, callbacks: notificationClient()}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

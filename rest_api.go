@@ -331,6 +331,9 @@ func (g *Gateway) restGetPayment(w http.ResponseWriter, r *http.Request) {
 		restError(w, http.StatusInternalServerError, "query_failed", "订单查询失败")
 		return
 	}
+	if liveConfirmable(o, time.Now().Unix()) {
+		o = g.refreshOrder(r.Context(), o)
+	}
 	if o.State == "unknown" || o.State == "creating" {
 		restError(w, http.StatusConflict, "order_pending_verification", "订单状态待核实")
 		return

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/netip"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -30,8 +31,17 @@ func publicDial(_, address string, _ syscall.RawConn) error {
 }
 
 func notificationClient() *http.Client {
-	dialer := net.Dialer{Control: publicDial}
-	return &http.Client{Transport: &http.Transport{DialContext: dialer.DialContext, IdleConnTimeout: time.Minute}, Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	dialer := &net.Dialer{Timeout: 3 * time.Second, KeepAlive: 30 * time.Second, Control: publicDial}
+	return &http.Client{Transport: &http.Transport{
+		DialContext:           dialer.DialContext,
+		MaxIdleConns:          64,
+		MaxIdleConnsPerHost:   16,
+		MaxConnsPerHost:       32,
+		IdleConnTimeout:       90 * time.Second,
+		TLSHandshakeTimeout:   3 * time.Second,
+		ResponseHeaderTimeout: 5 * time.Second,
+		ForceAttemptHTTP2:     true,
+	}, Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }
 
 const callbackRetention = 90 * 86400
@@ -107,6 +117,9 @@ func (g *Gateway) confirm(ctx context.Context, o *Order) error {
 	if !q.Paid {
 		return nil
 	}
+	if q.TradeNo == "" && !q.HasAmount {
+		return nil
+	}
 	if q.HasAmount {
 		d, err := decimal.NewFromString(q.AmountText)
 		if err != nil || upstreamFen(d) != fen(o.Pay) {
@@ -117,6 +130,152 @@ func (g *Gateway) confirm(ctx context.Context, o *Order) error {
 	o.PaidAt = time.Now().Unix()
 	o.Due = o.PaidAt
 	return nil
+}
+
+const liveConfirmCooldown = time.Second
+const liveConfirmTimeout = 1500 * time.Millisecond
+
+type confirmCall struct {
+	done  chan struct{}
+	order Order
+}
+
+type confirmCheck struct {
+	mu       sync.Mutex
+	last     time.Time
+	inFlight *confirmCall
+}
+
+func liveConfirmable(o Order, now int64) bool {
+	return o.State == "pending" && o.Created+900 > now && o.Upstream != "" && o.Confirmed != "" && o.Confirmed == o.Pay
+}
+
+func (g *Gateway) latestOrder(fallback Order) Order {
+	if latest, err := g.order("trade=$1", fallback.Trade); err == nil {
+		return latest
+	}
+	return fallback
+}
+
+func (g *Gateway) refreshOrder(ctx context.Context, o Order) Order {
+	if o.Trade == "" || !liveConfirmable(o, time.Now().Unix()) {
+		return o
+	}
+	value, _ := g.confirmChecks.LoadOrStore(o.Trade, &confirmCheck{})
+	check := value.(*confirmCheck)
+	now := time.Now()
+	check.mu.Lock()
+	if check.inFlight != nil {
+		call := check.inFlight
+		check.mu.Unlock()
+		select {
+		case <-call.done:
+			return call.order
+		case <-ctx.Done():
+			return g.latestOrder(o)
+		}
+	}
+	if !check.last.IsZero() && now.Sub(check.last) < liveConfirmCooldown {
+		check.mu.Unlock()
+		return g.latestOrder(o)
+	}
+	call := &confirmCall{done: make(chan struct{})}
+	check.inFlight = call
+	check.mu.Unlock()
+
+	refreshed := g.refreshOrderOnce(ctx, o)
+	check.mu.Lock()
+	check.last = time.Now()
+	check.inFlight = nil
+	call.order = refreshed
+	close(call.done)
+	check.mu.Unlock()
+	if !liveConfirmable(refreshed, time.Now().Unix()) {
+		g.confirmChecks.Delete(o.Trade)
+	}
+	g.cleanupConfirmChecks()
+	return refreshed
+}
+
+func (g *Gateway) refreshOrderOnce(ctx context.Context, o Order) Order {
+	probeCtx, cancel := context.WithTimeout(ctx, liveConfirmTimeout)
+	defer cancel()
+	candidate := o
+	if err := g.confirm(probeCtx, &candidate); err != nil || candidate.State != "paid" {
+		return g.latestOrder(o)
+	}
+	if err := g.save(&candidate); err != nil {
+		return g.latestOrder(o)
+	}
+	g.signalWorker()
+	if candidate.PID != subscriptionPID {
+		go func(order Order) {
+			_ = g.deliverPaid(context.WithoutCancel(ctx), order)
+		}(candidate)
+	}
+	return candidate
+}
+
+func (g *Gateway) cleanupConfirmChecks() {
+	cutoff := time.Now().Add(-time.Minute)
+	g.confirmChecks.Range(func(key, value any) bool {
+		check := value.(*confirmCheck)
+		check.mu.Lock()
+		stale := check.inFlight == nil && !check.last.IsZero() && check.last.Before(cutoff)
+		check.mu.Unlock()
+		if stale {
+			g.confirmChecks.Delete(key)
+		}
+		return true
+	})
+}
+
+func (g *Gateway) signalWorker() {
+	g.wakeMu.Lock()
+	defer g.wakeMu.Unlock()
+	if g.wake != nil {
+		select {
+		case g.wake <- struct{}{}:
+		default:
+		}
+	}
+}
+
+func (g *Gateway) deliverPaid(ctx context.Context, o Order) error {
+	if o.PID == subscriptionPID {
+		return nil
+	}
+	if g.callbacks == nil {
+		return nil
+	}
+	now := time.Now().Unix()
+	if o.Notify == "sending" && o.Due > now {
+		return errSending
+	}
+	if o.Notify == "success" || o.Notify == "failed" {
+		return nil
+	}
+	o.Notify = "sending"
+	o.Attempts++
+	o.Due = now + 60
+	if err := g.save(&o); err != nil {
+		return err
+	}
+	if g.deliver(ctx, o) {
+		o.Notify = "success"
+		o.Due = 0
+		return g.save(&o)
+	}
+	o.Notify = "retry"
+	o.Due = now + min(int64(3600), 2<<min(max(0, o.Attempts-1), 10))
+	if o.Attempts >= maxCallbackAttempts {
+		o.Notify = "failed"
+		o.Due = 0
+	}
+	if err := g.save(&o); err != nil {
+		return err
+	}
+	return errors.New("notification not acknowledged")
 }
 
 func (g *Gateway) process(ctx context.Context, o Order) error {
@@ -135,49 +294,42 @@ func (g *Gateway) process(ctx context.Context, o Order) error {
 	// Persist a short claim before any I/O. A crashed worker becomes
 	// eligible again after the lease, including after a lost acknowledgement.
 	if o.State == "paid" {
-		if o.Notify == "sending" && o.Due > now {
-			return errSending
-		}
-		o.Notify = "sending"
-		o.Attempts++
+		return g.deliverPaid(ctx, o)
 	}
 	o.Due = now + 60
 	if err := g.save(&o); err != nil {
 		return err
 	}
 	var failure error
-	if o.State == "paid" {
-		if g.deliver(ctx, o) {
-			o.Notify = "success"
+	wasPending := o.State == "pending"
+	age := now - o.Created
+	switch {
+	case age >= 900:
+		if o.State == "pending" {
+			o.State = "expired"
+		}
+		o.Due = now + 600
+	case age >= 300:
+		o.Due = now + 5
+	case age >= 120:
+		o.Due = now + 3
+	default:
+		o.Due = now + 2
+	}
+	if failure = g.confirm(ctx, &o); failure != nil {
+		o.Due = max(o.Due, now+3)
+		if o.Confirmed == "" {
 			o.Due = 0
-		} else {
-			o.Notify = "retry"
-			o.Due = now + min(int64(3600), 5<<min(o.Attempts, 10))
-			if o.Attempts >= maxCallbackAttempts {
-				o.Notify = "failed"
-				o.Due = 0
-			}
-			failure = errors.New("notification not acknowledged")
 		}
-	} else {
-		age := now - o.Created
-		switch {
-		case age >= 900:
-			if o.State == "pending" {
-				o.State = "expired"
-			}
-			o.Due = now + 600
-		case age >= 300:
-			o.Due = now + 15
-		default:
-			o.Due = now + 5
+	}
+	if failure == nil && o.State == "paid" {
+		if err := g.save(&o); err != nil {
+			return err
 		}
-		if failure = g.confirm(ctx, &o); failure != nil {
-			o.Due = max(o.Due, now+30)
-			if o.Confirmed == "" {
-				o.Due = 0
-			}
+		if wasPending && o.PID != subscriptionPID {
+			return g.deliverPaid(ctx, o)
 		}
+		return nil
 	}
 	if err := g.save(&o); err != nil {
 		return err
@@ -186,39 +338,61 @@ func (g *Gateway) process(ctx context.Context, o Order) error {
 }
 
 func (g *Gateway) run(ctx context.Context) {
-	ticker := time.NewTicker(time.Second)
+	ticker := time.NewTicker(500 * time.Millisecond)
 	defer ticker.Stop()
-	slots := make(chan struct{}, 8)
+	slots := make(chan struct{}, 32)
+	g.wakeMu.Lock()
+	if g.wake == nil {
+		g.wake = make(chan struct{}, 1)
+	}
+	wake := g.wake
+	g.wakeMu.Unlock()
+	defer func() {
+		g.wakeMu.Lock()
+		if g.wake == wake {
+			g.wake = nil
+		}
+		g.wakeMu.Unlock()
+	}()
 	var cleanup time.Time
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case now := <-ticker.C:
-			if !now.Before(cleanup) {
-				cleanup = now.Add(time.Hour)
-				if _, err := g.db.ExecContext(ctx, "DELETE FROM callback_logs WHERE created < $1", now.Unix()-callbackRetention); err != nil {
-					log.Print("worker: callback cleanup failed")
-				}
-			}
-			free := cap(slots) - len(slots)
-			if free == 0 {
-				continue
-			}
-			orders, err := g.orders("WHERE due>0 AND due<=$1 ORDER BY due,trade LIMIT $2", time.Now().Unix(), free)
-			if err != nil {
-				log.Print("worker: database unavailable")
-				continue
-			}
-			for _, o := range orders {
-				slots <- struct{}{}
-				go func() {
-					defer func() { <-slots }()
-					if err := g.process(ctx, o); err != nil {
-						log.Printf("worker: check or delivery failed for %s", o.Trade)
-					}
-				}()
-			}
+			g.runDue(ctx, now, slots, &cleanup)
+		case <-wake:
+			g.runDue(ctx, time.Now(), slots, &cleanup)
 		}
+	}
+}
+
+func (g *Gateway) runDue(ctx context.Context, now time.Time, slots chan struct{}, cleanup *time.Time) {
+	if now.IsZero() {
+		now = time.Now()
+	}
+	if !now.Before(*cleanup) {
+		*cleanup = now.Add(time.Hour)
+		if _, err := g.db.ExecContext(ctx, "DELETE FROM callback_logs WHERE created < $1", now.Unix()-callbackRetention); err != nil {
+			log.Print("worker: callback cleanup failed")
+		}
+	}
+	free := cap(slots) - len(slots)
+	if free == 0 {
+		return
+	}
+	orders, err := g.orders("WHERE due>0 AND due<=$1 ORDER BY due,trade LIMIT $2", time.Now().Unix(), free)
+	if err != nil {
+		log.Print("worker: database unavailable")
+		return
+	}
+	for _, o := range orders {
+		slots <- struct{}{}
+		go func() {
+			defer func() { <-slots }()
+			if err := g.process(ctx, o); err != nil {
+				log.Printf("worker: check or delivery failed for %s", o.Trade)
+			}
+		}()
 	}
 }

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/md5"
 	"crypto/rand"
 	"crypto/subtle"
@@ -88,7 +89,7 @@ func (g *Gateway) epay(w http.ResponseWriter, r *http.Request) {
 			reject(w, "商户认证失败")
 			return
 		}
-		g.query(w, m, p)
+		g.query(w, r.Context(), m, p)
 		return
 	}
 	if err != nil || !m.Enabled || !equal(sign(p, m.Key), p["sign"]) || (p["sign_type"] != "" && p["sign_type"] != "MD5") {
@@ -150,7 +151,7 @@ func timestamp(t int64) string {
 	return time.Unix(t, 0).In(time.FixedZone("UTC+8", 28800)).Format(time.DateTime)
 }
 
-func (g *Gateway) query(w http.ResponseWriter, m Merchant, p fields) {
+func (g *Gateway) query(w http.ResponseWriter, ctx context.Context, m Merchant, p fields) {
 	switch p["act"] {
 	case "order":
 		var o Order
@@ -165,6 +166,13 @@ func (g *Gateway) query(w http.ResponseWriter, m Merchant, p fields) {
 			return
 		}
 		if err != nil || o.State == "unknown" || o.State == "creating" {
+			reject(w, "订单状态待核实")
+			return
+		}
+		if liveConfirmable(o, time.Now().Unix()) {
+			o = g.refreshOrder(ctx, o)
+		}
+		if o.State == "unknown" || o.State == "creating" {
 			reject(w, "订单状态待核实")
 			return
 		}
