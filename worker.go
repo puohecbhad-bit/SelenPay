@@ -117,9 +117,6 @@ func (g *Gateway) confirm(ctx context.Context, o *Order) error {
 	if !q.Paid {
 		return nil
 	}
-	if q.TradeNo == "" && !q.HasAmount {
-		return nil
-	}
 	if q.HasAmount {
 		d, err := decimal.NewFromString(q.AmountText)
 		if err != nil || upstreamFen(d) != fen(o.Pay) {
@@ -210,7 +207,9 @@ func (g *Gateway) refreshOrderOnce(ctx context.Context, o Order) Order {
 	g.signalWorker()
 	if candidate.PID != subscriptionPID {
 		go func(order Order) {
-			_ = g.deliverPaid(context.WithoutCancel(ctx), order)
+			deliverCtx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+			defer cancel()
+			_ = g.deliverPaid(deliverCtx, order)
 		}(candidate)
 	}
 	return candidate
@@ -390,7 +389,7 @@ func (g *Gateway) runDue(ctx context.Context, now time.Time, slots chan struct{}
 		slots <- struct{}{}
 		go func() {
 			defer func() { <-slots }()
-			if err := g.process(ctx, o); err != nil {
+			if err := g.process(ctx, o); err != nil && !errors.Is(err, errConcurrentUpdate) && !errors.Is(err, errSending) {
 				log.Printf("worker: check or delivery failed for %s", o.Trade)
 			}
 		}()

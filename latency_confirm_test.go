@@ -15,7 +15,7 @@ import (
 	sz "selenpay/internal/shuzifaclient"
 )
 
-func latencyOrder(t *testing.T, f *fixture, notifyURL string) Order {
+func confirmLatencyOrder(t *testing.T, f *fixture, notifyURL string) Order {
 	t.Helper()
 	now := time.Now().Unix()
 	o := Order{
@@ -33,7 +33,7 @@ func latencyOrder(t *testing.T, f *fixture, notifyURL string) Order {
 	return o
 }
 
-func latencyCallback(t *testing.T, f *fixture, status int) (*httptest.Server, *atomic.Int32) {
+func confirmLatencyCallback(t *testing.T, f *fixture, status int) (*httptest.Server, *atomic.Int32) {
 	t.Helper()
 	count := new(atomic.Int32)
 	receiver := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -93,9 +93,9 @@ func TestLatencyConfirmAllReadEntrypoints(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := setup(t)
-			receiver, callbacks := latencyCallback(t, f, http.StatusOK)
+			receiver, callbacks := confirmLatencyCallback(t, f, http.StatusOK)
 			defer receiver.Close()
-			o := latencyOrder(t, f, receiver.URL+"/notify")
+			o := confirmLatencyOrder(t, f, receiver.URL+"/notify")
 			markUpstreamResult(f, true)
 			started := time.Now()
 			w := tc.call(f, o)
@@ -149,7 +149,7 @@ func useLatencyTransport(t *testing.T, f *fixture, baseURL string, transport *co
 
 func TestLatencyConfirmSingleflightAndCooldown(t *testing.T) {
 	f := setup(t)
-	o := latencyOrder(t, f, "https://merchant.test/notify")
+	o := confirmLatencyOrder(t, f, "https://merchant.test/notify")
 	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		respond(w, http.StatusOK, result{"code": 0, "data": result{"trade_no": o.Upstream}})
 	}))
@@ -187,7 +187,7 @@ func TestLatencyConfirmSingleflightAndCooldown(t *testing.T) {
 
 func TestLatencyConfirmSlowUpstreamDegrades(t *testing.T) {
 	f := setup(t)
-	o := latencyOrder(t, f, "https://merchant.test/notify")
+	o := confirmLatencyOrder(t, f, "https://merchant.test/notify")
 	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		time.Sleep(2 * time.Second)
 		respond(w, http.StatusOK, result{"code": 0, "data": result{"trade_no": o.Upstream}})
@@ -208,9 +208,9 @@ func TestLatencyConfirmSlowUpstreamDegrades(t *testing.T) {
 
 func TestLatencyConfirmWorkerImmediateCallbackAndNoDuplicate(t *testing.T) {
 	f := setup(t)
-	receiver, callbacks := latencyCallback(t, f, http.StatusOK)
+	receiver, callbacks := confirmLatencyCallback(t, f, http.StatusOK)
 	defer receiver.Close()
-	o := latencyOrder(t, f, receiver.URL+"/notify")
+	o := confirmLatencyOrder(t, f, receiver.URL+"/notify")
 	markUpstreamResult(f, true)
 	require.NoError(t, f.g.process(context.Background(), o))
 	waitForCount(t, callbacks, 1)
@@ -220,9 +220,9 @@ func TestLatencyConfirmWorkerImmediateCallbackAndNoDuplicate(t *testing.T) {
 	require.Equal(t, "success", saved.Notify)
 
 	f2 := setup(t)
-	receiver2, callbacks2 := latencyCallback(t, f2, http.StatusOK)
+	receiver2, callbacks2 := confirmLatencyCallback(t, f2, http.StatusOK)
 	defer receiver2.Close()
-	o2 := latencyOrder(t, f2, receiver2.URL+"/notify")
+	o2 := confirmLatencyOrder(t, f2, receiver2.URL+"/notify")
 	markUpstreamResult(f2, true)
 	var wg sync.WaitGroup
 	wg.Add(2)
@@ -242,7 +242,7 @@ func TestLatencyConfirmWorkerImmediateCallbackAndNoDuplicate(t *testing.T) {
 
 func TestLatencyConfirmBackoffs(t *testing.T) {
 	f := setup(t)
-	o := latencyOrder(t, f, "https://merchant.test/notify")
+	o := confirmLatencyOrder(t, f, "https://merchant.test/notify")
 	f.query.Store(result{"trade_no": "foreign"})
 	require.Error(t, f.g.process(context.Background(), o))
 	saved, err := f.g.order("trade=$1", o.Trade)
@@ -250,7 +250,7 @@ func TestLatencyConfirmBackoffs(t *testing.T) {
 	require.GreaterOrEqual(t, saved.Due-time.Now().Unix(), int64(2))
 	require.LessOrEqual(t, saved.Due-time.Now().Unix(), int64(4))
 
-	receiver, _ := latencyCallback(t, f, http.StatusBadGateway)
+	receiver, _ := confirmLatencyCallback(t, f, http.StatusBadGateway)
 	defer receiver.Close()
 	saved.State = "paid"
 	saved.Notify = "waiting"

@@ -98,7 +98,7 @@ type metadata struct {
 
 const (
 	metadataSoftTTL  = time.Minute
-	metadataStaleTTL = 10 * time.Minute
+	metadataStaleTTL = 3 * time.Minute
 	quoteCacheTTL    = 30 * time.Second
 	quoteCacheLimit  = 64
 )
@@ -119,35 +119,36 @@ type adapter struct {
 	quotes           map[string]quoteCacheEntry
 }
 
-var (
-	shopHealthMu sync.Mutex
-	shopHealth   = map[string]time.Time{}
-)
+var backfillSlots = make(chan struct{}, 16)
 
-func shopCooling(id string) bool {
-	shopHealthMu.Lock()
-	defer shopHealthMu.Unlock()
-	until := shopHealth[id]
+func (g *Gateway) shopCooling(id string) bool {
+	if id == "" {
+		return false
+	}
+	v, ok := g.shopHealth.Load(id)
+	if !ok {
+		return false
+	}
+	until := v.(time.Time)
 	if until.IsZero() || !time.Now().Before(until) {
-		delete(shopHealth, id)
+		g.shopHealth.Delete(id)
 		return false
 	}
 	return true
 }
 
-func markShopFailure(id string) {
+func (g *Gateway) markShopFailure(id string) {
 	if id == "" {
 		return
 	}
-	shopHealthMu.Lock()
-	shopHealth[id] = time.Now().Add(15 * time.Second)
-	shopHealthMu.Unlock()
+	g.shopHealth.Store(id, time.Now().Add(15*time.Second))
 }
 
-func markShopHealthy(id string) {
-	shopHealthMu.Lock()
-	delete(shopHealth, id)
-	shopHealthMu.Unlock()
+func (g *Gateway) markShopHealthy(id string) {
+	if id == "" {
+		return
+	}
+	g.shopHealth.Delete(id)
 }
 
 func (g *Gateway) adapter(s Shop) (*adapter, error) {
@@ -332,6 +333,7 @@ func (a *adapter) invalidate() {
 	a.quotes = nil
 	a.quoteMu.Unlock()
 	a.mu.Lock()
+	a.info = metadata{}
 	a.refresh = time.Time{}
 	a.retryAt = time.Time{}
 	a.mu.Unlock()
@@ -440,7 +442,7 @@ func (g *Gateway) create(ctx context.Context, o Order) (Order, error) {
 			continue
 		}
 		eligible = true
-		if shopCooling(s.ID) {
+		if g.shopCooling(s.ID) {
 			cooling = append(cooling, s)
 		} else {
 			healthy = append(healthy, s)
@@ -469,19 +471,19 @@ func (g *Gateway) create(ctx context.Context, o Order) (Order, error) {
 		runtimeShop := s
 		runtimeShop.Token, err = g.openSecret(s.Token)
 		if err != nil {
-			markShopFailure(s.ID)
+			g.markShopFailure(s.ID)
 			continue
 		}
 		a, err := g.adapter(runtimeShop)
 		if err != nil {
-			markShopFailure(s.ID)
+			g.markShopFailure(s.ID)
 			continue
 		}
 		quoteCtx, quoteCancel := context.WithTimeout(ctx, 2500*time.Millisecond)
 		count, code, quoted, err := a.quote(quoteCtx, s, n)
 		quoteCancel()
 		if err != nil {
-			markShopFailure(s.ID)
+			g.markShopFailure(s.ID)
 			continue
 		}
 		if err := g.reserve(&o, s, quoted); err != nil {
@@ -492,13 +494,13 @@ func (g *Gateway) create(ctx context.Context, o Order) (Order, error) {
 		}
 		submitted, e := g.submitQuote(ctx, o, s, a, count, code, quoted)
 		if errors.Is(e, errDisabledChannel) {
-			markShopFailure(s.ID)
+			g.markShopFailure(s.ID)
 			continue
 		}
 		if e != nil {
-			markShopFailure(s.ID)
+			g.markShopFailure(s.ID)
 		} else {
-			markShopHealthy(s.ID)
+			g.markShopHealthy(s.ID)
 		}
 		return submitted, e
 	}
@@ -542,9 +544,9 @@ func (g *Gateway) create(ctx context.Context, o Order) (Order, error) {
 				continue
 			}
 			if e != nil {
-				markShopFailure(s.ID)
+				g.markShopFailure(s.ID)
 			} else {
-				markShopHealthy(s.ID)
+				g.markShopHealthy(s.ID)
 			}
 			return submitted, e
 		}
@@ -615,7 +617,13 @@ func (g *Gateway) submitQuote(ctx context.Context, o Order, s Shop, a *adapter, 
 }
 
 func (g *Gateway) backfillQR(trade, checkout, code string, a *adapter) {
+	select {
+	case backfillSlots <- struct{}{}:
+	default:
+		return
+	}
 	go func() {
+		defer func() { <-backfillSlots }()
 		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 		defer cancel()
 		content, _, err := a.client.CheckoutQR(ctx, checkout, code)

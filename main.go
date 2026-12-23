@@ -24,6 +24,7 @@ type Gateway struct {
 	origin, adminToken string
 	callbacks          *http.Client
 	adapters           sync.Map
+	shopHealth         sync.Map
 	confirmChecks      sync.Map
 	wakeMu             sync.Mutex
 	wake               chan struct{}

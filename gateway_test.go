@@ -63,6 +63,10 @@ func setupChannelMode(t *testing.T, withToken bool) *fixture {
 			return
 		case "/Pay/query":
 			data = f.query.Load()
+			if data == nil {
+				respond(w, 200, result{"code": 0, "msg": "未支付", "data": nil})
+				return
+			}
 		default:
 			http.NotFound(w, r)
 			return

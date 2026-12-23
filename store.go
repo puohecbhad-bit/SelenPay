@@ -295,6 +295,8 @@ type executor interface {
 	Exec(string, ...any) (sql.Result, error)
 }
 
+var errConcurrentUpdate = errors.New("concurrent update")
+
 // Optimistic locking also fences concurrent manual checks and worker claims.
 func saveOrder(db executor, o *Order) error {
 	var ref any
@@ -306,7 +308,7 @@ func saveOrder(db executor, o *Order) error {
 		return err
 	}
 	if n, _ := res.RowsAffected(); n != 1 {
-		return errors.New("concurrent update")
+		return errConcurrentUpdate
 	}
 	o.revision++
 	return nil

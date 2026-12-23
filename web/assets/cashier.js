@@ -100,7 +100,9 @@ async function verify(manual = false) {
     byId('verify').removeAttribute('aria-busy')
     loading = byId('verify').disabled = false
     if (!document.hidden && !['paid', 'expired', 'failed'].includes(order?.state)) {
-      polling = setTimeout(verify, order ? 4000 : 10000)
+      const elapsed = order?.expires ? 900 - (order.expires - Date.now() / 1000) : 0
+      const delay = !order ? 8000 : elapsed >= 300 ? 4000 : elapsed >= 120 ? 2500 : 1500
+      polling = setTimeout(verify, delay)
     }
   }
 }
