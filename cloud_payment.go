@@ -2,8 +2,11 @@ package main
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -23,14 +26,54 @@ func (g *Gateway) routingShops(o Order) ([]Shop, error) {
 			return nil, errScope
 		}
 	}
-	shops, err := scopedConfigs[Shop](g.db, "shops", uid)
+	shops, err := g.routingShopConfigs(uid, o.app)
 	if err != nil {
 		return nil, err
 	}
-	if uid != "" {
-		shops = slices.DeleteFunc(shops, func(s Shop) bool { return !slices.Contains(o.app.Shops, s.ID) })
-	}
 	return shops, nil
+}
+
+// routingShopConfigs keeps the unowned-admin path identical to scopedConfigs,
+// while tenant routing only decodes shops attached to the selected merchant.
+func (g *Gateway) routingShopConfigs(uid string, app *Merchant) ([]Shop, error) {
+	if uid == "" {
+		return scopedConfigs[Shop](g.db, "shops", uid)
+	}
+	if app == nil || len(app.Shops) == 0 {
+		return []Shop{}, nil
+	}
+
+	placeholders := make([]string, len(app.Shops))
+	args := make([]any, 0, len(app.Shops)+1)
+	args = append(args, uid)
+	for i, id := range app.Shops {
+		placeholders[i] = "$" + strconv.Itoa(i+2)
+		args = append(args, id)
+	}
+	rows, err := g.db.Query(`
+		SELECT t.data
+		FROM shops t
+		JOIN cloud_resources r ON r.id=t.id AND r.kind='shops' AND r.uid=$1
+		WHERE t.id IN (`+strings.Join(placeholders, ",")+
+		`)
+		ORDER BY t.id`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	shops := make([]Shop, 0, len(app.Shops))
+	for rows.Next() {
+		var data []byte
+		var shop Shop
+		if err = rows.Scan(&data); err != nil {
+			return nil, err
+		}
+		if err = json.Unmarshal(data, &shop); err != nil {
+			return nil, err
+		}
+		shops = append(shops, shop)
+	}
+	return shops, rows.Err()
 }
 
 // Re-check after quoting: neither a concurrent scope change nor a new
