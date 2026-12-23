@@ -11,6 +11,7 @@ import (
 	"os"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -88,15 +89,65 @@ func (s Shop) allows(n int64) bool {
 }
 
 type metadata struct {
-	channels []sz.Channel
-	goods    sz.GoodsInfo
-	unit     int64
+	channels  []sz.Channel
+	goods     sz.GoodsInfo
+	unit      int64
+	unitBase  int64
+	unitTotal int64
 }
+
+const (
+	metadataSoftTTL  = time.Minute
+	metadataStaleTTL = 10 * time.Minute
+	quoteCacheTTL    = 30 * time.Second
+	quoteCacheLimit  = 64
+)
+
+type quoteCacheEntry struct {
+	base, total int64
+	at          time.Time
+}
+
 type adapter struct {
-	client  *sz.Client
-	mu      sync.Mutex
-	info    metadata
-	refresh time.Time
+	client           *sz.Client
+	mu               sync.Mutex
+	info             metadata
+	refresh, retryAt time.Time
+	refreshing       bool
+	fetchMu          sync.Mutex
+	quoteMu          sync.Mutex
+	quotes           map[string]quoteCacheEntry
+}
+
+var (
+	shopHealthMu sync.Mutex
+	shopHealth   = map[string]time.Time{}
+)
+
+func shopCooling(id string) bool {
+	shopHealthMu.Lock()
+	defer shopHealthMu.Unlock()
+	until := shopHealth[id]
+	if until.IsZero() || !time.Now().Before(until) {
+		delete(shopHealth, id)
+		return false
+	}
+	return true
+}
+
+func markShopFailure(id string) {
+	if id == "" {
+		return
+	}
+	shopHealthMu.Lock()
+	shopHealth[id] = time.Now().Add(15 * time.Second)
+	shopHealthMu.Unlock()
+}
+
+func markShopHealthy(id string) {
+	shopHealthMu.Lock()
+	delete(shopHealth, id)
+	shopHealthMu.Unlock()
 }
 
 func (g *Gateway) adapter(s Shop) (*adapter, error) {
@@ -113,43 +164,181 @@ func (g *Gateway) adapter(s Shop) (*adapter, error) {
 }
 
 func (a *adapter) fetch(ctx context.Context, s Shop) (metadata, error) {
-	var m metadata
-	channels, err := lookupChannels(ctx, a.client, s)
-	if err != nil {
-		return m, err
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var (
+		channels []sz.Channel
+		goods    sz.GoodsInfo
+		price    sz.Price
+		firstErr error
+		errOnce  sync.Once
+		wg       sync.WaitGroup
+	)
+	recordErr := func(err error) {
+		if err != nil {
+			errOnce.Do(func() {
+				firstErr = err
+				cancel()
+			})
+		}
 	}
-	goods, err := a.client.GetGoodsInfo(ctx, s.Goods)
-	if err != nil {
-		return m, err
+	wg.Add(3)
+	go func() {
+		defer wg.Done()
+		var err error
+		channels, err = lookupChannels(ctx, a.client, s)
+		recordErr(err)
+	}()
+	go func() {
+		defer wg.Done()
+		var err error
+		goods, err = a.client.GetGoodsInfo(ctx, s.Goods)
+		recordErr(err)
+	}()
+	go func() {
+		defer wg.Done()
+		var err error
+		price, err = a.client.GetGoodsPrice(ctx, s.Goods, 1, s.Channel)
+		recordErr(err)
+	}()
+	wg.Wait()
+	if firstErr != nil {
+		return metadata{}, firstErr
 	}
-	price, err := a.client.GetGoodsPrice(ctx, s.Goods, 1, s.Channel)
-	if err != nil {
-		return m, err
+	if err := ctx.Err(); err != nil {
+		return metadata{}, err
 	}
-	unit := price.OriginalAmount.Decimal()
-	if unit.IsZero() {
-		unit = price.TotalAmount.Decimal()
+	base := upstreamFen(price.OriginalAmount.Decimal())
+	total := upstreamFen(price.TotalAmount.Decimal())
+	unit := base
+	if unit <= 0 {
+		unit = total
 	}
-	if upstreamFen(unit) <= 0 || (goods.GoodsKey != "" && goods.GoodsKey != s.Goods) {
-		return m, errors.New("invalid product")
+	if unit <= 0 || (goods.GoodsKey != "" && goods.GoodsKey != s.Goods) {
+		return metadata{}, errors.New("invalid product")
 	}
-	return metadata{channels, goods, upstreamFen(unit)}, nil
+	return metadata{channels: channels, goods: goods, unit: unit, unitBase: base, unitTotal: total}, nil
 }
-func (a *adapter) metadata(ctx context.Context, s Shop, force bool) (metadata, error) {
+
+func (a *adapter) refreshMetadata(ctx context.Context, s Shop, force bool) (metadata, error) {
+	a.fetchMu.Lock()
+	defer a.fetchMu.Unlock()
+
+	if !force {
+		a.mu.Lock()
+		if a.info.unit > 0 && time.Now().Before(a.refresh) {
+			m := a.info
+			a.mu.Unlock()
+			return m, nil
+		}
+		a.mu.Unlock()
+	}
+	m, err := a.fetch(ctx, s)
+	now := time.Now()
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if force || time.Now().After(a.refresh) {
-		m, err := a.fetch(ctx, s)
-		if err != nil {
-			if force || a.info.unit == 0 {
-				return metadata{}, err
-			}
-		} else {
-			a.info = m
+	if err != nil {
+		a.refreshing = false
+		a.retryAt = now.Add(time.Second)
+		if !force && a.info.unit > 0 {
+			return a.info, nil
 		}
-		a.refresh = time.Now().Add(time.Minute)
+		return metadata{}, err
 	}
-	return a.info, nil
+	a.info = m
+	a.refresh = now.Add(metadataSoftTTL)
+	a.retryAt = time.Time{}
+	a.refreshing = false
+	return m, nil
+}
+
+func (a *adapter) refreshMetadataAsync(s Shop) {
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_, _ = a.refreshMetadata(ctx, s, true)
+	}()
+}
+
+func (a *adapter) metadata(ctx context.Context, s Shop, force bool) (metadata, error) {
+	now := time.Now()
+	a.mu.Lock()
+	if !force && a.info.unit > 0 {
+		if now.Before(a.refresh) {
+			m := a.info
+			a.mu.Unlock()
+			return m, nil
+		}
+		if now.Before(a.refresh.Add(metadataStaleTTL)) {
+			m := a.info
+			start := !a.refreshing && !now.Before(a.retryAt)
+			if start {
+				a.refreshing = true
+			}
+			a.mu.Unlock()
+			if start {
+				a.refreshMetadataAsync(s)
+			}
+			return m, nil
+		}
+	}
+	a.mu.Unlock()
+	return a.refreshMetadata(ctx, s, force)
+}
+
+func quoteCacheKey(count int64, s Shop) string {
+	return strings.Join([]string{strconv.FormatInt(count, 10), s.Rate, s.Minimum}, "\x00")
+}
+
+func (a *adapter) cachedQuote(key string) (quoteCacheEntry, bool) {
+	a.quoteMu.Lock()
+	defer a.quoteMu.Unlock()
+	if a.quotes == nil {
+		return quoteCacheEntry{}, false
+	}
+	entry, ok := a.quotes[key]
+	if !ok {
+		return quoteCacheEntry{}, false
+	}
+	if time.Since(entry.at) >= quoteCacheTTL {
+		delete(a.quotes, key)
+		return quoteCacheEntry{}, false
+	}
+	return entry, true
+}
+
+func (a *adapter) cacheQuote(key string, entry quoteCacheEntry) {
+	a.quoteMu.Lock()
+	defer a.quoteMu.Unlock()
+	if a.quotes == nil {
+		a.quotes = make(map[string]quoteCacheEntry)
+	}
+	if len(a.quotes) >= quoteCacheLimit {
+		oldest := key
+		for k, v := range a.quotes {
+			if oldest == key || v.at.Before(a.quotes[oldest].at) {
+				oldest = k
+			}
+		}
+		if oldest != key {
+			delete(a.quotes, oldest)
+		}
+	}
+	a.quotes[key] = entry
+}
+
+func (a *adapter) invalidate() {
+	a.quoteMu.Lock()
+	a.quotes = nil
+	a.quoteMu.Unlock()
+	a.mu.Lock()
+	a.refresh = time.Time{}
+	a.retryAt = time.Time{}
+	a.mu.Unlock()
+}
+
+func validQuote(base, total, n int64, s Shop) bool {
+	return (base == 0 || base == n) && (total == n || total == s.ceiling(n))
 }
 
 func (m metadata) code(s Shop) string {
@@ -182,14 +371,27 @@ func (a *adapter) quote(ctx context.Context, s Shop, n int64) (int, string, int6
 	if code == "" || n%m.unit != 0 || count > 2147483647 || limits.OutOfStock || int(count) < limits.MinQuantity || (limits.MaxQuantity > 0 && int(count) > limits.MaxQuantity) {
 		return 0, "", 0, errors.New("channel, quantity or stock rejected")
 	}
-	price, err := a.client.GetGoodsPrice(ctx, s.Goods, int(count), s.Channel)
-	if err != nil {
-		return 0, "", 0, err
+	key := quoteCacheKey(count, s)
+	base, total := int64(0), int64(0)
+	if count == 1 {
+		base, total = m.unitBase, m.unitTotal
 	}
-	base := price.OriginalAmount.Decimal()
-	total := upstreamFen(price.TotalAmount.Decimal())
-	if (!base.IsZero() && upstreamFen(base) != n) || (total != n && total != s.ceiling(n)) {
-		return 0, "", 0, errors.New("quote mismatch")
+	if !validQuote(base, total, n, s) {
+		if cached, ok := a.cachedQuote(key); ok {
+			base, total = cached.base, cached.total
+		}
+	}
+	if !validQuote(base, total, n, s) {
+		price, err := a.client.GetGoodsPrice(ctx, s.Goods, int(count), s.Channel)
+		if err != nil {
+			return 0, "", 0, err
+		}
+		base = upstreamFen(price.OriginalAmount.Decimal())
+		total = upstreamFen(price.TotalAmount.Decimal())
+		if !validQuote(base, total, n, s) {
+			return 0, "", 0, errors.New("quote mismatch")
+		}
+		a.cacheQuote(key, quoteCacheEntry{base: base, total: total, at: time.Now()})
 	}
 	return int(count), code, total, nil
 }
@@ -228,7 +430,27 @@ func (g *Gateway) create(ctx context.Context, o Order) (Order, error) {
 	sort.SliceStable(shops, func(i, j int) bool { return shops[i].Priority < shops[j].Priority })
 	n := fen(o.Money)
 	var overLimit, eligible bool
+	healthy, cooling := make([]Shop, 0, len(shops)), make([]Shop, 0, len(shops))
 	for _, s := range shops {
+		if !s.Enabled || s.method() != o.Type {
+			continue
+		}
+		if !s.allows(n) {
+			overLimit = true
+			continue
+		}
+		eligible = true
+		if shopCooling(s.ID) {
+			cooling = append(cooling, s)
+		} else {
+			healthy = append(healthy, s)
+		}
+	}
+	ordered := healthy
+	if len(ordered) == 0 {
+		ordered = cooling
+	}
+	for _, s := range ordered {
 		if ctx.Err() != nil {
 			return o, ctx.Err()
 		}
@@ -247,14 +469,19 @@ func (g *Gateway) create(ctx context.Context, o Order) (Order, error) {
 		runtimeShop := s
 		runtimeShop.Token, err = g.openSecret(s.Token)
 		if err != nil {
+			markShopFailure(s.ID)
 			continue
 		}
 		a, err := g.adapter(runtimeShop)
 		if err != nil {
+			markShopFailure(s.ID)
 			continue
 		}
-		count, code, quoted, err := a.quote(ctx, s, n)
+		quoteCtx, quoteCancel := context.WithTimeout(ctx, 2500*time.Millisecond)
+		count, code, quoted, err := a.quote(quoteCtx, s, n)
+		quoteCancel()
 		if err != nil {
+			markShopFailure(s.ID)
 			continue
 		}
 		if err := g.reserve(&o, s, quoted); err != nil {
@@ -265,9 +492,62 @@ func (g *Gateway) create(ctx context.Context, o Order) (Order, error) {
 		}
 		submitted, e := g.submitQuote(ctx, o, s, a, count, code, quoted)
 		if errors.Is(e, errDisabledChannel) {
+			markShopFailure(s.ID)
 			continue
 		}
+		if e != nil {
+			markShopFailure(s.ID)
+		} else {
+			markShopHealthy(s.ID)
+		}
 		return submitted, e
+	}
+	// A healthy candidate is always preferred. A cooling candidate is used
+	// when no healthy shop was available at the start of this attempt.
+	if len(healthy) > 0 && len(cooling) > 0 {
+		for _, s := range cooling {
+			if ctx.Err() != nil {
+				return o, ctx.Err()
+			}
+			if !s.Enabled || s.method() != o.Type || !s.allows(n) {
+				continue
+			}
+			eligible = true
+			if limit := fen(s.Single); limit > 0 && n > limit {
+				continue
+			}
+			runtimeShop := s
+			runtimeShop.Token, err = g.openSecret(s.Token)
+			if err != nil {
+				continue
+			}
+			a, err := g.adapter(runtimeShop)
+			if err != nil {
+				continue
+			}
+			quoteCtx, quoteCancel := context.WithTimeout(ctx, 2500*time.Millisecond)
+			count, code, quoted, e := a.quote(quoteCtx, s, n)
+			quoteCancel()
+			if e != nil {
+				continue
+			}
+			if e = g.reserve(&o, s, quoted); e != nil {
+				if old, re := g.existing(o); !errors.Is(re, sql.ErrNoRows) {
+					return old, re
+				}
+				continue
+			}
+			submitted, e := g.submitQuote(ctx, o, s, a, count, code, quoted)
+			if errors.Is(e, errDisabledChannel) {
+				continue
+			}
+			if e != nil {
+				markShopFailure(s.ID)
+			} else {
+				markShopHealthy(s.ID)
+			}
+			return submitted, e
+		}
 	}
 	if overLimit && !eligible {
 		return o, errCatFKLimit
@@ -284,6 +564,7 @@ func (g *Gateway) submitQuote(ctx context.Context, o Order, s Shop, a *adapter, 
 	order, err := a.client.CreateOrder(context.WithoutCancel(ctx), sz.OrderRequest{GoodsKey: s.Goods, Quantity: count, ChannelId: s.Channel, Contact: o.Trade + "@example.com"})
 	var denied *sz.Error
 	if errors.As(err, &denied) && denied.OrderChannelDisabled() {
+		a.invalidate()
 		res, e := g.db.Exec("DELETE FROM orders WHERE trade=$1 AND revision=0", o.Trade)
 		if e != nil {
 			return o, errUnknown
@@ -299,15 +580,18 @@ func (g *Gateway) submitQuote(ctx context.Context, o Order, s Shop, a *adapter, 
 	base, _ := url.Parse(s.Base)
 	o.State = "unknown"
 	o.Due = 0
-	if err == nil && strings.TrimSpace(o.Upstream) != "" && ((o.PID == subscriptionPID && total == quoted) || (o.PID != subscriptionPID && (total == n || total == ceiling))) {
+	amountMatches := err == nil && strings.TrimSpace(o.Upstream) != "" && ((o.PID == subscriptionPID && total == quoted) || (o.PID != subscriptionPID && (total == n || total == ceiling)))
+	if amountMatches {
 		o.Pay = amount(total)
 		o.Confirmed = o.Pay
 		o.Fee = amount(total - n)
-		o.Due = time.Now().Unix() + 3
+		o.Due = time.Now().Unix() + 2
 		if parseErr == nil && target.User == nil && target.Scheme == "https" && strings.EqualFold(target.Host, base.Host) {
 			o.State = "pending"
 			o.Checkout = order.PayUrl
 		}
+	} else if err == nil {
+		a.invalidate()
 	}
 	if err := g.freeze(&o, s, quoted); err != nil {
 		return o, errUnknown
@@ -315,14 +599,34 @@ func (g *Gateway) submitQuote(ctx context.Context, o Order, s Shop, a *adapter, 
 	if o.State != "pending" {
 		return o, errUnknown
 	}
-	qrCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	qrCtx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
 	defer cancel()
-	if content, _, err := a.client.CheckoutQR(qrCtx, o.Checkout, code); err == nil && content != "" {
+	content, _, qrErr := a.client.CheckoutQR(qrCtx, o.Checkout, code)
+	if qrErr == nil && content != "" {
 		o.QR = content
 		// A worker may have advanced the revision while extracting the QR.
 		if err := g.save(&o); err != nil {
 			return g.existing(o)
 		}
+	} else if errors.Is(qrErr, context.DeadlineExceeded) || errors.Is(qrCtx.Err(), context.DeadlineExceeded) {
+		g.backfillQR(o.Trade, o.Checkout, code, a)
 	}
 	return o, nil
+}
+
+func (g *Gateway) backfillQR(trade, checkout, code string, a *adapter) {
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		content, _, err := a.client.CheckoutQR(ctx, checkout, code)
+		if err != nil || content == "" {
+			return
+		}
+		current, err := g.order("trade=$1", trade)
+		if err != nil || current.State != "pending" || current.Checkout != checkout || current.QR != "" {
+			return
+		}
+		current.QR = content
+		_ = g.save(&current)
+	}()
 }
