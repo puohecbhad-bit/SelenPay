@@ -81,6 +81,7 @@ CREATE TABLE IF NOT EXISTS orders(
  UNIQUE(pid,merchant_ref)
 );
 CREATE INDEX IF NOT EXISTS order_due ON orders(due);
+CREATE INDEX IF NOT EXISTS order_due_trade ON orders(due,trade);
 CREATE INDEX IF NOT EXISTS order_shop ON orders(shop,created);
 CREATE INDEX IF NOT EXISTS order_created ON orders(created);
 CREATE INDEX IF NOT EXISTS order_pid ON orders(pid,created);
@@ -97,6 +98,18 @@ func openDB(dsn string) (*sql.DB, error) {
 	}
 	if driver == "sqlite3" {
 		db.SetMaxOpenConns(1)
+		for _, pragma := range []string{
+			"PRAGMA journal_mode=WAL",
+			"PRAGMA synchronous=NORMAL",
+			"PRAGMA temp_store=MEMORY",
+			"PRAGMA cache_size=-16000",
+			"PRAGMA busy_timeout=5000",
+		} {
+			if _, err = db.Exec(pragma); err != nil {
+				_ = db.Close()
+				return nil, err
+			}
+		}
 	}
 	tx, err := db.Begin()
 	if err == nil {

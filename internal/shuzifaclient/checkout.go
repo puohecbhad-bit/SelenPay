@@ -103,23 +103,50 @@ func (c *Client) CheckoutQR(ctx context.Context, payURL, code string) (content, 
 	if err != nil {
 		return "", "", err
 	}
-	raw = html.UnescapeString(raw)
-	for _, candidate := range alipayLinks.FindAllString(raw, -1) {
-		if alipayContent.MatchString(candidate) {
-			return candidate, "alipay", nil
-		}
-	}
-	for _, candidate := range alipayAppLinks.FindAllString(raw, -1) {
-		appURL, err := url.Parse(candidate)
-		if err != nil {
-			continue
-		}
-		value := appURL.Query().Get("qrcode")
-		if alipayContent.MatchString(value) {
-			return value, "alipay", nil
-		}
+	if value, ok := findAlipayQR(raw); ok {
+		return value, "alipay", nil
 	}
 	return "", "", errors.New("checkout QR not found")
+}
+
+// findAlipayQR scans the common unescaped case without copying the complete
+// checkout page. The fallback keeps the previous entity-decoding behavior for
+// pages that encode a URL through HTML entities.
+func findAlipayQR(raw string) (string, bool) {
+	if value, ok := findAlipayQRInText(raw); ok {
+		return value, true
+	}
+	if strings.IndexByte(raw, '&') == -1 {
+		return "", false
+	}
+	return findAlipayQRInText(html.UnescapeString(raw))
+}
+
+func findAlipayQRInText(raw string) (string, bool) {
+	for offset := 0; offset < len(raw); {
+		match := alipayLinks.FindStringIndex(raw[offset:])
+		if match == nil {
+			break
+		}
+		candidate := html.UnescapeString(raw[offset+match[0] : offset+match[1]])
+		if alipayContent.MatchString(candidate) {
+			return candidate, true
+		}
+		offset += match[1]
+	}
+	for offset := 0; offset < len(raw); {
+		match := alipayAppLinks.FindStringIndex(raw[offset:])
+		if match == nil {
+			break
+		}
+		candidate := html.UnescapeString(raw[offset+match[0] : offset+match[1]])
+		appURL, err := url.Parse(candidate)
+		if err == nil && alipayContent.MatchString(appURL.Query().Get("qrcode")) {
+			return appURL.Query().Get("qrcode"), true
+		}
+		offset += match[1]
+	}
+	return "", false
 }
 
 func checkoutHTTPS(target *url.URL) bool {

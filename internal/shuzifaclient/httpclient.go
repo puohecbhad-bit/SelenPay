@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"strings"
@@ -29,7 +30,8 @@ type httpDoer interface {
 // reject Go and curl TLS handshakes while accepting browser handshakes; the
 // adapter keeps the rest of the shop client unchanged.
 type browserClient struct {
-	client tls_client.HttpClient
+	client         tls_client.HttpClient
+	timeoutSeconds int
 }
 
 func newBrowserClient(timeout time.Duration, jar tls_client.CookieJar, proxyURL string) (*browserClient, error) {
@@ -40,8 +42,12 @@ func newBrowserClient(timeout time.Duration, jar tls_client.CookieJar, proxyURL 
 			return nil, errors.New("shuzifa: invalid proxy configuration")
 		}
 	}
+	timeoutSeconds := int(math.Ceil(timeout.Seconds()))
+	if timeoutSeconds < 1 {
+		timeoutSeconds = 1
+	}
 	options := []tls_client.HttpClientOption{
-		tls_client.WithTimeoutSeconds(int(timeout.Seconds())),
+		tls_client.WithTimeoutSeconds(timeoutSeconds),
 		tls_client.WithClientProfile(profiles.Chrome_152),
 		tls_client.WithNotFollowRedirects(),
 	}
@@ -55,7 +61,7 @@ func newBrowserClient(timeout time.Duration, jar tls_client.CookieJar, proxyURL 
 	if err != nil {
 		return nil, err
 	}
-	return &browserClient{client: client}, nil
+	return &browserClient{client: client, timeoutSeconds: timeoutSeconds}, nil
 }
 
 // Do copies the request into the browser client, preserving headers, context,
@@ -65,8 +71,27 @@ func (c *browserClient) Do(req *http.Request) (*http.Response, error) {
 	if req == nil || req.URL == nil {
 		return nil, errors.New("shuzifa: invalid request")
 	}
-	var body []byte
-	if req.Body != nil {
+	if err := req.Context().Err(); err != nil {
+		if req.Body != nil {
+			_ = req.Body.Close()
+		}
+		return nil, err
+	}
+	var reader io.Reader
+	directBody := req.Body != nil && req.ContentLength >= 0 && req.ContentLength <= maxRequestBodyBytes
+	if req.ContentLength > maxRequestBodyBytes {
+		if req.Body != nil {
+			_ = req.Body.Close()
+		}
+		return nil, errors.New("shuzifa: request body too large")
+	}
+	if directBody {
+		// fhttp accepts the same io.ReadCloser contract as net/http. Requests
+		// built by the API client have an exact ContentLength, so pass the body
+		// through and avoid buffering it into a second byte slice.
+		reader = req.Body
+	} else if req.Body != nil {
+		var body []byte
 		var err error
 		body, err = io.ReadAll(io.LimitReader(req.Body, maxRequestBodyBytes+1))
 		_ = req.Body.Close()
@@ -76,14 +101,25 @@ func (c *browserClient) Do(req *http.Request) (*http.Response, error) {
 		if len(body) > maxRequestBodyBytes {
 			return nil, errors.New("shuzifa: request body too large")
 		}
+		if body != nil {
+			reader = bytes.NewReader(body)
+		}
 	}
-	var reader io.Reader
-	if body != nil {
-		reader = bytes.NewReader(body)
+	if err := req.Context().Err(); err != nil {
+		if directBody {
+			_ = req.Body.Close()
+		}
+		return nil, err
 	}
 	fReq, err := fingerprinthttp.NewRequestWithContext(req.Context(), req.Method, req.URL.String(), reader)
 	if err != nil {
+		if directBody {
+			_ = req.Body.Close()
+		}
 		return nil, err
+	}
+	if directBody {
+		fReq.ContentLength = req.ContentLength
 	}
 	for key, values := range req.Header {
 		for _, value := range values {
@@ -92,6 +128,12 @@ func (c *browserClient) Do(req *http.Request) (*http.Response, error) {
 	}
 	if req.Host != "" {
 		fReq.Host = req.Host
+	}
+	if err := req.Context().Err(); err != nil {
+		if fReq.Body != nil {
+			_ = fReq.Body.Close()
+		}
+		return nil, err
 	}
 	fResp, err := c.client.Do(fReq)
 	if err != nil {

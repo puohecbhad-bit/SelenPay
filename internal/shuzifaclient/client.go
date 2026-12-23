@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
@@ -258,8 +259,21 @@ func NewClient(cfg Config) (*Client, error) {
 		}, nil
 	}
 	standardClient := func() *Client {
+		transport := &http.Transport{
+			DialContext: (&net.Dialer{
+				Timeout:   3 * time.Second,
+				KeepAlive: 30 * time.Second,
+			}).DialContext,
+			MaxIdleConns:        64,
+			MaxIdleConnsPerHost: 16,
+			MaxConnsPerHost:     32,
+			IdleConnTimeout:     90 * time.Second,
+			TLSHandshakeTimeout: 3 * time.Second,
+			ForceAttemptHTTP2:   true,
+		}
 		httpClient := &http.Client{
 			Timeout:       defaultTimeout,
+			Transport:     transport,
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		}
 		return &Client{
@@ -267,8 +281,12 @@ func NewClient(cfg Config) (*Client, error) {
 			token:   strings.TrimSpace(cfg.Token),
 			http:    httpClient,
 			newCheckout: func() (httpDoer, error) {
-				jar, _ := cookiejar.New(nil)
+				jar, err := cookiejar.New(nil)
+				if err != nil {
+					return nil, err
+				}
 				return &http.Client{
+					Transport:     transport,
 					Jar:           jar,
 					CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 				}, nil
@@ -316,7 +334,11 @@ func (c *Client) call(ctx context.Context, path string, payload any) (*envelope,
 	if err != nil {
 		return nil, fmt.Errorf("shuzifa: request %s failed", path)
 	}
-	defer func() { _ = resp.Body.Close() }()
+	defer func() {
+		if resp.Body != nil {
+			_ = resp.Body.Close()
+		}
+	}()
 
 	raw, err := readResponseBody(resp)
 	if err != nil {
