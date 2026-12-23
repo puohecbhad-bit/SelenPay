@@ -137,8 +137,8 @@ const views = {
     headings: ['店铺 / ID', '商品 / API', '渠道 / 优先级', '费率 / 最低费用', '单笔 / 每日限额', '状态', '操作'],
     cells: item => [
       identity(item, item.name, item.id), pair(item.goods, item.base),
-      pair(fields.channel.querySelector(`option[value="${CSS.escape(item.channel)}"]`)?.text, `优先级 ${item.priority}`),
-      pair(`${item.rate}%`, yuan(item.minimum)), pair(yuan(item.single), yuan(item.daily)),
+      pair(shopChannels(item).map(id => channelLabels[id] ?? id).join(' / '), `优先级 ${item.priority}`),
+      shopFeeSummary(item), pair(yuan(item.single), yuan(item.daily)),
       enabled(item), group(action('编辑', () => edit(item), item.demo), action('探测', event => operate('probe', item, event.currentTarget), item.demo))
     ]
   }
@@ -257,22 +257,47 @@ function operate(operation, item, trigger) {
   })
 }
 
+const channelLabels = { '1': '支付宝 · 1', '4': '微信 Native · 4', '5': '微信 JSPay · 5' }
+const channelOrder = ['1', '4', '5']
+function shopChannels(item) {
+  const raw = Array.isArray(item?.channels) && item.channels.length ? item.channels : item?.channel ? [item.channel] : []
+  const set = new Set(raw)
+  return channelOrder.filter(id => set.has(id))
+}
+function shopChannelFee(item, id) {
+  if (item?.fees?.[id]) return item.fees[id]
+  if (item?.channel === id) return { rate: item.rate ?? '', minimum: item.minimum ?? '' }
+  return null
+}
+function shopFeeSummary(item) {
+  const list = shopChannels(item).map(id => [id, shopChannelFee(item, id)]).filter(([, fee]) => fee)
+  const unique = new Set(list.map(([, fee]) => `${fee.rate}|${fee.minimum}`))
+  if (unique.size <= 1) return pair(`${item.rate}%`, yuan(item.minimum))
+  return pair(list.map(([id, fee]) => `${id}:${fee.rate}%`).join(' / '), list.map(([id, fee]) => `${id}:${yuan(fee.minimum)}`).join(' / '))
+}
+function selectedChannels() {
+  return [...form.querySelectorAll('input[name="channels"]:checked')].map(box => box.value)
+}
+
 function updatePlatformFee() {
   const base = fields.base.value.trim().replace(/\/+$/, '')
   let cat = false
   try { cat = /(^|\.)catfk\.com\.?$/i.test(new URL(base).hostname) } catch {}
   fields.principal_limit.parentElement.hidden = !cat
   if (!cat) fields.principal_limit.value = ''
-  const channel = fields.channel.value
-  const fee = state?.fee_defaults?.[base]?.[channel]
-  const keep = editing && editing.base === base && editing.channel === channel
-  for (const key of ['rate','minimum']) {
-    fields[key].readOnly = !!fee
-    if (fee) fields[key].value = keep ? editing[key] : fee[key]
+  const picked = selectedChannels()
+  const primary = picked[0] ?? ''
+  const presets = state?.fee_defaults?.[base]
+  const allManaged = picked.length > 0 && picked.every(id => !!presets?.[id])
+  const fee = presets?.[primary]
+  const old = editing && editing.base === base ? shopChannelFee(editing, primary) : null
+  for (const key of ['rate', 'minimum']) {
+    fields[key].readOnly = allManaged
+    if (allManaged && fee) fields[key].value = old ? old[key] : fee[key]
   }
 }
 fields.base.addEventListener('input', updatePlatformFee)
-fields.channel.addEventListener('change', updatePlatformFee)
+for (const box of form.querySelectorAll('input[name="channels"]')) box.addEventListener('change', updatePlatformFee)
 
 function edit(item) {
   editing = item
@@ -292,9 +317,11 @@ function edit(item) {
       fields.domains.value = item.domains?.join('\n') ?? ''
       for (const box of fields.methods) box.checked = item.methods?.includes(box.value)
     } else {
-      for (const key of ['base', 'goods', 'channel', 'priority', 'rate', 'minimum', 'single', 'daily', 'principal_limit']) {
+      for (const key of ['base', 'goods', 'priority', 'rate', 'minimum', 'single', 'daily', 'principal_limit']) {
         fields[key].value = item[key] ?? ''
       }
+      const active = shopChannels(item)
+      for (const box of form.querySelectorAll('input[name="channels"]')) box.checked = active.includes(box.value)
     }
   }
   if (!merchant) updatePlatformFee()
@@ -319,11 +346,37 @@ form.onsubmit = event => {
       payload.rotate = true
     }
   } else {
+    const channels = channelOrder.filter(id => data.getAll('channels').includes(id))
+    if (!channels.length) {
+      byId('formError').textContent = '请至少选择一个支付渠道。'
+      return
+    }
+    const base = data.get('base').trim().replace(/\/+$/, '')
+    const presets = state?.fee_defaults?.[base]
+    const rate = data.get('rate').trim()
+    const minimum = data.get('minimum').trim()
+    const fees = {}
+    const feeUnchanged = editing && editing.base === base && rate === String(editing.rate ?? '') && minimum === String(editing.minimum ?? '')
+    for (const id of channels) {
+      const old = editing && editing.base === base ? shopChannelFee(editing, id) : null
+      if (presets?.[id]) {
+        if (old) fees[id] = { rate: old.rate, minimum: old.minimum }
+      } else if (old && feeUnchanged) {
+        fees[id] = { rate: old.rate, minimum: old.minimum }
+      } else {
+        fees[id] = { rate, minimum }
+      }
+    }
     payload.id = editing?.id ?? ''
     payload.priority = fields.priority.valueAsNumber
-    for (const key of ['base', 'token', 'goods', 'channel', 'rate', 'minimum', 'single', 'daily', 'principal_limit']) {
+    payload.channel = channels[0]
+    payload.channels = channels
+    payload.fees = fees
+    for (const key of ['base', 'token', 'goods', 'single', 'daily', 'principal_limit']) {
       payload[key] = data.get(key).trim()
     }
+    payload.rate = fees[channels[0]]?.rate ?? rate
+    payload.minimum = fees[channels[0]]?.minimum ?? minimum
   }
   run(event.submitter, async () => {
     const saved = await request(merchant ? '/admin/merchant' : '/admin/shop', payload)

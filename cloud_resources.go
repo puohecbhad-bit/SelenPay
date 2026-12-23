@@ -68,7 +68,7 @@ func (g *Gateway) domainChallenge(ctx context.Context, uid, d string, lookup fun
 }
 
 func validResourceShop(s Shop) bool {
-	return supportedShopBase(s.Base) && strings.TrimSpace(s.Name) != "" && strings.TrimSpace(s.Goods) != "" && s.method() != "" && fen(s.Rate) >= 0 && fen(s.Rate) <= 10000 && fen(s.Minimum) >= 0 && fen(s.Minimum) <= 10000 && fen(s.Single) >= 0 && fen(s.Daily) >= 0
+	return supportedShopBase(s.Base) && strings.TrimSpace(s.Name) != "" && strings.TrimSpace(s.Goods) != "" && s.validFees() && fen(s.Single) >= 0 && fen(s.Daily) >= 0
 }
 
 func validResourceApp(m Merchant) bool {
@@ -172,28 +172,15 @@ func (g *Gateway) cloudResources(w http.ResponseWriter, r *http.Request, u cloud
 		if e != nil || !supportedShopBase(s.Base) {
 			break
 		}
-		s.Token, e = g.openSecret(s.Token)
-		if e != nil {
-			break
+		probe := g.probeShop(ctx, s)
+		status := 200
+		if !probe.ok() {
+			status = 502
 		}
-		a, e := g.adapter(s)
-		if e == nil {
-			if info, e := a.metadata(ctx, s, true); e == nil && info.code(s) != "" {
-				msg := "已读取店铺渠道及商品报价"
-				if s.Token == "" {
-					msg = "商品报价正常，请在商家中心确认已开通所选渠道"
-				}
-				respond(w, 200, result{"msg": msg})
-				return
-			}
-		}
-		respond(w, 502, result{"msg": "店铺探测失败，请核对商品和支付渠道，若配置了 Token 也请检查其有效性"})
+		respond(w, status, result{"msg": probe.message()})
 		return
 	case "/cloud/shop":
-		var input struct {
-			Shop
-			ClearToken bool `json:"clear_token"`
-		}
+		var input shopRequest
 		if dec.Decode(&input) != nil {
 			break
 		}
@@ -205,7 +192,7 @@ func (g *Gateway) cloudResources(w http.ResponseWriter, r *http.Request, u cloud
 		if s.ID == "" || strings.Contains(s.Goods, "://") {
 			s.Goods = shopGoodsID(s.Base, s.Goods)
 		}
-		if !supportedShopBase(s.Base) || s.method() == "" || !s.normalizePrincipalLimit() {
+		if !supportedShopBase(s.Base) || !s.normalizeChannels() || !s.normalizePrincipalLimit() {
 			break
 		}
 		if s.Token != "" {
@@ -225,7 +212,7 @@ func (g *Gateway) cloudResources(w http.ResponseWriter, r *http.Request, u cloud
 			if e != nil || old.Base != s.Base {
 				break
 			}
-			previous = encode(old)
+			previous = old.snapshot
 			s.usePlatformFee(&old)
 			if s.Token == "" && !input.ClearToken {
 				s.Token = old.Token

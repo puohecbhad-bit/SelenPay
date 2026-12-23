@@ -23,9 +23,42 @@ function feeText(fee: ShopFee) {
   return `费率 ${Number(fee.rate)}% · 每单最低 ¥${Number(fee.minimum).toFixed(2)}`
 }
 const channels: Record<string, string> = { '1': '支付宝 PC', '4': '微信 Native', '5': '微信 JSPay' }
+const channelOrder = Object.keys(channels)
 const methods: Record<string, string> = { wxpay: '微信支付', alipay: '支付宝' }
+const methodName = (id: string) => methods[id] ?? id
+const channelMethod: Record<string, string> = { '1': 'alipay', '4': 'wxpay', '5': 'wxpay' }
+const sortChannels = (ids: Iterable<string>) => channelOrder.filter(id => new Set(ids).has(id))
+const shopChannelList = (shop: Shop) => sortChannels(shop.channels?.length ? shop.channels : [shop.channel])
+const shopFee = (shop: Shop, id: string): ShopFee | undefined =>
+  shop.fees?.[id] ?? (id === shop.channel ? shop : undefined)
+const shopMethods = (shop: Shop) => new Set(shopChannelList(shop).map(id => channelMethod[id]))
+const channelNames = (shop: Shop) => shopChannelList(shop).map(id => channels[id] ?? id).join(' · ')
+function shopFeeText(shop: Shop) {
+  const list = shopChannelList(shop).map(id => [id, shopFee(shop, id)] as const)
+  const texts = new Set(list.map(([, fee]) => fee ? feeText(fee) : ''))
+  if (texts.size <= 1) return [...texts][0] || '暂无平台费率预设'
+  return list.map(([id, fee]) => `${channels[id]}：${fee ? feeText(fee) : '暂无预设'}`).join('；')
+}
+/** Methods the app accepts that none of its enabled bound shops can serve. */
+function uncoveredMethods(appMethods: string[], boundIds: string[], shops: Shop[]) {
+  const served = new Set<string>()
+  for (const shop of shops) {
+    if (shop.enabled && boundIds.includes(shop.id)) shopMethods(shop).forEach(method => served.add(method))
+  }
+  return appMethods.filter(method => !served.has(method))
+}
+/** Enabled apps bound to this shop that would newly lose coverage after saving `nextShop`. */
+function newlyUncoveredApps(apps: App[], shops: Shop[], nextShop: Shop) {
+  if (!nextShop.id) return []
+  const updated = shops.map(item => item.id === nextShop.id ? nextShop : item)
+  return apps.filter(app => app.enabled && app.shops.includes(nextShop.id)).flatMap(app => {
+    const before = new Set(uncoveredMethods(app.methods, app.shops, shops))
+    const lost = uncoveredMethods(app.methods, app.shops, updated).filter(id => !before.has(id))
+    return lost.length ? [{ app, methods: lost }] : []
+  })
+}
 const blankShop: Shop = {
-  id: '', base: shuzifa, name: '', goods: '', channel: '1', priority: 1, enabled: true,
+  id: '', base: shuzifa, name: '', goods: '', channel: '1', channels: ['1'], priority: 1, enabled: true,
   rate: '', minimum: '', single: '0', daily: '0',
 }
 const blankApp: App = {
@@ -80,20 +113,34 @@ function MerchantCenter({ base, close }: { base: string; close: () => void }) {
   </dialog>
 }
 
-function ShopFields({ shop, feeDefaults, inspecting, setInspecting }: {
-  shop: Shop; feeDefaults: FeeDefaults; inspecting: boolean; setInspecting: (busy: boolean) => void
+function ShopFields({ shop, enabled, apps, shops, feeDefaults, inspecting, setInspecting }: {
+  shop: Shop; enabled: boolean; apps: App[]; shops: Shop[]; feeDefaults: FeeDefaults; inspecting: boolean; setInspecting: (busy: boolean) => void
 }) {
   const [base, setBase] = useState(shop.base)
   const [merchant, setMerchant] = useState(false)
   const [name, setName] = useState<string | undefined>(shop.name)
   const [goods, setGoods] = useState(shop.goods)
-  const [channel, setChannel] = useState(shop.channel)
+  const savedChannels = shopChannelList(shop)
+  const [selected, setSelected] = useState<string[]>(savedChannels)
+  const [touched, setTouched] = useState(false)
   const [restoreFee, setRestoreFee] = useState(false)
-  const preset = feeDefaults?.[base]?.[channel] ?? fallbackFees[base]?.[channel]
-  const legacy = !!shop.id && channel === shop.channel && (!preset ||
-    Number(shop.rate) !== Number(preset.rate) || Number(shop.minimum) !== Number(preset.minimum))
+  const presetFor = (id: string) => feeDefaults?.[base]?.[id] ?? fallbackFees[base]?.[id]
+  // A channel keeps its custom fee only when the shop already had it and it differs from the preset.
+  const legacyChannels = shop.id ? selected.filter(id => {
+    const old = savedChannels.includes(id) ? shopFee(shop, id) : undefined
+    const preset = presetFor(id)
+    return !!old && (!preset || Number(old.rate) !== Number(preset.rate) || Number(old.minimum) !== Number(preset.minimum))
+  }) : []
+  const legacy = legacyChannels.length > 0
   const keepFee = legacy && !restoreFee
-  const activeFee = keepFee ? shop : preset
+  const feeRows = selected.map(id => {
+    const kept = keepFee && legacyChannels.includes(id)
+    return { id, kept, fee: kept ? shopFee(shop, id) : presetFor(id) }
+  })
+  const toggleChannel = (id: string, on: boolean) => {
+    setTouched(true)
+    setSelected(current => sortChannels(on ? [...current, id] : current.filter(item => item !== id)))
+  }
   const [result, setResult] = useState<Inspection>()
   const [error, setError] = useState('')
   const [token, setToken] = useState('')
@@ -101,13 +148,16 @@ function ShopFields({ shop, feeDefaults, inspecting, setInspecting }: {
   const savedToken = hasToken(shop)
   const usesToken = !clearToken && (savedToken || !!token.trim())
   const revision = useRef(0)
-  const quote = result?.channels.find(item => item.id === channel)
+  const inspectedGoods = useRef('')
+  const quotes = result?.channels.filter(item => selected.includes(item.id)) ?? []
+  const affectedApps = newlyUncoveredApps(apps, shops, {
+    ...shop, enabled, channel: selected[0] ?? '', channels: selected,
+  })
   function invalidate() {
     revision.current++
     setInspecting(false)
     setError('')
     setResult(undefined)
-    if (result) setChannel(shop.channel)
   }
   async function inspect() {
     const input = goods.trim()
@@ -123,7 +173,14 @@ function ShopFields({ shop, feeDefaults, inspecting, setInspecting }: {
       setGoods(data.goods)
       setName(previous => previous?.trim() ? previous : undefined)
       setResult(data)
-      setChannel(current => data.channels.find(item => item.id === current)?.id ?? data.channels[0]?.id ?? shop.channel)
+      // Preselect quoted channels only on the first untouched detection for a product; preserve manual edits on re-detect.
+      const found = data.channels.map(item => item.id)
+      const sameGoods = inspectedGoods.current === data.goods
+      inspectedGoods.current = data.goods
+      setSelected(current => {
+        const kept = sortChannels(current.filter(id => found.includes(id)))
+        return (touched || shop.id || sameGoods) ? kept : sortChannels(found.length ? found : current)
+      })
     } catch (error) {
       if (request !== revision.current) return
       setResult(undefined)
@@ -142,6 +199,9 @@ function ShopFields({ shop, feeDefaults, inspecting, setInspecting }: {
           setToken('')
           setClearToken(false)
           setGoods('')
+          setTouched(false)
+          setSelected(savedChannels)
+          inspectedGoods.current = ''
           setBase(event.target.value)
         }}>
           {Array.from(platforms, ([url, name]) => <option key={url} value={url}>{name}</option>)}
@@ -178,20 +238,37 @@ function ShopFields({ shop, feeDefaults, inspecting, setInspecting }: {
         }} />保存时清除已存 Token，改用免 Token 模式
       </label>}
     </details>
-    <label>支付渠道<select name="channel" value={channel} onChange={event => setChannel(event.target.value)}>
-      {result?.channels.length
-        ? result.channels.map(item => <option key={item.id} value={item.id}>{item.name}（{item.id}）</option>)
-        : Object.entries(channels).map(([id, name]) => <option value={id} key={id}>{name}（{id}）</option>)}
-    </select></label>
+    <fieldset className="stack">
+      <legend>支付渠道（可多选）</legend>
+      <div className="row" style={{ flexWrap: 'wrap' }}>
+        {(result?.channels.length
+          ? result.channels.map(item => [item.id, item.name] as const)
+          : Object.entries(channels)
+        ).map(([id, name]) => <label key={id}>
+          <input type="checkbox" name="channels" value={id} checked={selected.includes(id)}
+            onChange={event => toggleChannel(id, event.target.checked)} />{name}（{id}）
+        </label>)}
+      </div>
+      <small>同一商品在店铺里开通的渠道都可以勾上，只占用 1 个店铺额度。微信同时勾选 Native 与 JSPay 时，先用 Native，不可用时自动改用 JSPay。</small>
+      {!selected.length && <small role="alert">请至少选择一个支付渠道。</small>}
+      {!!affectedApps.length && <p role="alert" className="coverage-warning">
+        保存后，以下已启用应用将失去对应支付方式的可用店铺：
+        {affectedApps.map(({ app, methods: lost }) => `${app.name}（${lost.map(methodName).join('、')}）`).join('；')}。
+      </p>}
+    </fieldset>
     {!usesToken && <small>免 Token 模式仅查询支付宝 PC（1）、微信 Native（4）、微信 JSPay（5）的报价。获得报价不代表店铺已开通该渠道，请在商家中心确认。</small>}
     <fieldset className="stack">
       <legend>{keepFee ? '原店铺费率' : '平台费率'}</legend>
-      <output aria-live="polite">{activeFee ? feeText(activeFee) : '暂无平台费率预设'}</output>
+      <output aria-live="polite" className="stack">
+        {feeRows.length ? feeRows.map(row => <span key={row.id}>
+          {channels[row.id] ?? row.id}：{row.fee ? feeText(row.fee) : '暂无平台费率预设'}{row.kept && '（原值）'}
+        </span>) : '选择渠道后显示费率'}
+      </output>
       {keepFee && <input type="hidden" name="keep_fee" value="1" />}
-      {legacy && preset && <>
+      {legacy && <>
         <label><input type="checkbox" checked={restoreFee} onChange={event => setRestoreFee(event.target.checked)} />恢复平台费率</label>
-        <small>{keepFee ? `平台预设为${feeText(preset)}。默认保留原值，切换渠道后使用新渠道的预设。`
-          : `保存后将替换原配置（${feeText(shop)}）。`}</small>
+        <small>{keepFee ? '标注「原值」的渠道默认保留原费率，新勾选的渠道使用平台预设。'
+          : '保存后这些渠道将改用平台预设费率。'}</small>
       </>}
     </fieldset>
     {result && <section className="shop-quote" aria-live="polite">
@@ -200,11 +277,13 @@ function ShopFields({ shop, feeDefaults, inspecting, setInspecting }: {
         <button type="button" className="btn" onClick={invalidate}>手动配置</button>
       </div>
       <small>最低购买量 {result.minimum_quantity} · 库存 {result.stock ?? '未知'}</small>
-      {quote ? <>
-        <div>{quote.name} · 单价 ¥{quote.unit} × {quote.quantity}</div>
-        <div className="sp-between"><span>本金 ¥{quote.principal}</span><span>手续费 ¥{quote.fee}</span><b>合计 ¥{quote.total}</b></div>
+      {quotes.length ? <>
+        {quotes.map(quote => <div key={quote.id} className="stack">
+          <div>{quote.name} · 单价 ¥{quote.unit} × {quote.quantity}</div>
+          <div className="sp-between"><span>本金 ¥{quote.principal}</span><span>手续费 ¥{quote.fee}</span><b>合计 ¥{quote.total}</b></div>
+        </div>)}
         <small>本次试算仅供参考。平台费率随支付渠道自动匹配，确认后保存。</small>
-      </> : <small>未获取到渠道报价，请核对商品或手动配置。</small>}
+      </> : <small>{result.channels.length ? '勾选渠道后显示试算。' : '未获取到渠道报价，请核对商品或手动配置。'}</small>}
     </section>}
     {base === catfk && <label>保证金对应的单笔本金上限（元）
       <input name="principal_limit" inputMode="decimal" pattern="[0-9]+(\.[0-9]{1,2})?"
@@ -218,7 +297,7 @@ function ShopFields({ shop, feeDefaults, inspecting, setInspecting }: {
       </label>)}
       <label>优先级<input required type="number" step="1" name="priority" defaultValue={shop.priority} /></label>
     </div>
-    <p className="muted">实付限额包含手续费，填 0 表示不额外限制。优先级数字越小越先使用，同值按店铺 ID 排序。每个渠道请分别配置。</p>
+    <p className="muted">实付限额包含手续费，填 0 表示不额外限制。优先级数字越小越先使用，同值按店铺 ID 排序。限额按店铺统计，所有渠道共用。</p>
   </>
 }
 
@@ -274,18 +353,29 @@ function Domains({ initial }: { initial: string[] }) {
 }
 
 function AppFields({ app, shops }: { app: App; shops: Shop[] }) {
+  const [picked, setPicked] = useState(app.methods)
+  const [bound, setBound] = useState(app.shops)
+  const toggle = (list: string[], id: string, on: boolean) => on ? [...new Set([...list, id])] : list.filter(item => item !== id)
+  const missing = uncoveredMethods(picked, bound, shops)
   return <>
     <fieldset><legend>支付方式</legend><div className="row">
       {Object.entries(methods).map(([id, name]) => <label key={id}>
-        <input type="checkbox" name="methods" value={id} defaultChecked={app.methods.includes(id)} />{name}
+        <input type="checkbox" name="methods" value={id} checked={picked.includes(id)}
+          onChange={event => setPicked(toggle(picked, id, event.target.checked))} />{name}
       </label>)}
     </div></fieldset>
     <fieldset><legend>绑定店铺</legend><div className="row">
       {shops.map(shop => <label key={shop.id}>
-        <input type="checkbox" name="shops" value={shop.id} defaultChecked={app.shops.includes(shop.id)} />
-        {shop.name} · {platformName(shop.base)} · {channels[shop.channel]}{!shop.enabled && '（已停用）'}
+        <input type="checkbox" name="shops" value={shop.id} checked={bound.includes(shop.id)}
+          onChange={event => setBound(toggle(bound, shop.id, event.target.checked))} />
+        {shop.name} · {platformName(shop.base)} · {channelNames(shop)}{!shop.enabled && '（已停用）'}
       </label>)}
-    </div></fieldset>
+    </div>
+      {!!missing.length && !!bound.length && <p role="alert" className="coverage-warning">
+        已勾选{missing.map(id => methods[id]).join('、')}，但绑定的已启用店铺都没有对应渠道，这类订单会提示「无可用渠道」。
+        请绑定开通了{missing.map(id => methods[id]).join('、')}的店铺，或取消勾选该支付方式。
+      </p>}
+    </fieldset>
     <Domains initial={app.domains} />
     <label>通知地址<input type="url" pattern="https://.+" placeholder="https://" name="notify_url" defaultValue={app.notify_url} /></label>
     <label>返回地址<input type="url" pattern="https://.+" placeholder="https://" name="return_url" defaultValue={app.return_url} /></label>
@@ -297,14 +387,15 @@ function AppFields({ app, shops }: { app: App; shops: Shop[] }) {
 type Resource = App | Shop
 type Credentials = { pid: string; key?: string }
 
-function Editor({ item, state, close, refresh }: PageProps & {
-  item: Resource; close: () => void
+function Editor({ item, state, close, refresh, onCreatedShop }: PageProps & {
+  item: Resource; close: () => void; onCreatedShop?: (name: string) => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [credentials, setCredentials] = useState<Credentials>()
   const [inspecting, setInspecting] = useState(false)
+  const [enabled, setEnabled] = useState(item.enabled)
   const isApp = 'pid' in item
   const exists = isApp ? item.pid : item.id
   useEffect(() => { dialog.current?.showModal() }, [])
@@ -327,6 +418,8 @@ function Editor({ item, state, close, refresh }: PageProps & {
         const return_url = read('return_url')
         if (!domains.length || !shops.length || !methods.length) throw new Error('请验证域名，选择支付方式并绑定店铺。')
         if (fixed && !notify_url) throw new Error('固定模式需要通知地址。')
+        const missing = uncoveredMethods(methods, shops, state.shops)
+        if (missing.length && !confirm(`绑定的店铺没有${missing.map(id => methodName(id)).join('、')}渠道，这类订单将无法创建。仍要保存吗？`)) return
         for (const url of [notify_url, return_url]) {
           if (url && !domains.includes(new URL(url).host)) throw new Error('地址须使用列表内的已验证域名。')
         }
@@ -340,16 +433,34 @@ function Editor({ item, state, close, refresh }: PageProps & {
         const base = item.id ? item.base : read('base')
         if (!platforms.has(base)) throw new Error('请选择数字发或 CatFK 店铺。')
         const clearToken = hasToken(item) && form.has('clear_token')
-        const keepFee = item.id && item.channel === read('channel') && form.has('keep_fee')
+        const picked = sortChannels(form.getAll('channels').map(String))
+        if (!picked.length) throw new Error('请至少选择一个支付渠道。')
+        const affected = newlyUncoveredApps(state.apps, state.shops, {
+          ...item, enabled: common.enabled, channel: picked[0], channels: picked,
+        })
+        if (affected.length) {
+          const detail = affected.map(({ app, methods: lost }) => `${app.name}（${lost.map(methodName).join('、')}）`).join('；')
+          if (!confirm(`保存后以下已启用应用将缺少可用店铺：${detail}，对应订单会建单失败。仍要保存吗？`)) return
+        }
+        // Only resubmit an old custom fee for channels the shop already had; the server re-applies presets otherwise.
+        const fees: Record<string, ShopFee> = {}
+        if (item.id && form.has('keep_fee')) {
+          for (const id of picked) {
+            const old = shopChannelList(item).includes(id) ? shopFee(item, id) : undefined
+            if (old) fees[id] = { rate: old.rate, minimum: old.minimum }
+          }
+        }
+        const first = fees[picked[0]]
         await api('/cloud/shop', {
           ...common, id: item.id, base, token: clearToken ? '' : read('token'),
           ...(clearToken && { clear_token: true }),
           goods: item.id ? read('goods') : productId(base, read('goods')),
-          channel: read('channel'), priority: Number(read('priority')),
-          rate: keepFee ? item.rate : '', minimum: keepFee ? item.minimum : '',
+          channel: picked[0], channels: picked, fees, priority: Number(read('priority')),
+          rate: first?.rate ?? '', minimum: first?.minimum ?? '',
           principal_limit: base === catfk ? read('principal_limit') : '',
           daily: read('daily'), single: read('single'),
         })
+        if (!item.id) onCreatedShop?.(common.name)
         close()
       }
       await refresh()
@@ -375,8 +486,8 @@ function Editor({ item, state, close, refresh }: PageProps & {
       {isApp ? <>
         <label>应用名称<input name="name" required defaultValue={item.name} /></label>
         <AppFields app={item} shops={state.shops} />
-      </> : <ShopFields shop={item} feeDefaults={state.fee_defaults} inspecting={inspecting} setInspecting={setInspecting} />}
-      <label><input type="checkbox" name="enabled" defaultChecked={item.enabled} />启用{isApp ? '应用' : '店铺'}</label>
+      </> : <ShopFields shop={item} enabled={enabled} apps={state.apps} shops={state.shops} feeDefaults={state.fee_defaults} inspecting={inspecting} setInspecting={setInspecting} />}
+      <label><input type="checkbox" name="enabled" checked={enabled} onChange={event => setEnabled(event.target.checked)} />启用{isApp ? '应用' : '店铺'}</label>
       <small>取消启用后保存即可停用，历史订单仍可查单。</small>
       {error && <p role="alert">{error}</p>}
       <div className="sp-between">
@@ -413,6 +524,7 @@ export default function Apps({ state, refresh }: PageProps) {
   const [portal, setPortal] = useState<string>()
   const isShop = location.pathname.replace(/\/+$/, '').endsWith('/shops')
   const [item, setItem] = useState<Resource>()
+  const [created, setCreated] = useState('')
   const resources = isShop ? state.shops : state.apps
   const limit = isShop ? state.max_shops : state.max_apps
   const title = isShop ? '店铺' : '应用'
@@ -432,6 +544,15 @@ export default function Apps({ state, refresh }: PageProps) {
       <small>在商家中心创建商品后，点击「新建店铺」，填写商品链接或 ID 即可自动检测，无需店铺 Token。</small>
       {portal && <MerchantCenter base={portal} close={() => setPortal(undefined)} />}
     </div>}
+    {isShop && created && <div className="card coverage-notice" role="status">
+      <div className="sp-between">
+        <b>店铺「{created}」已创建</b>
+        <button type="button" className="btn" aria-label="关闭提示" onClick={() => setCreated('')}><X /></button>
+      </div>
+      <p>新店铺不会自动加入应用。请到应用的「编辑 → 绑定店铺」勾选它，否则订单不会走这家店铺。</p>
+      {state.apps.length ? <a className="btn primary" href="/dashboard/apps">去绑定应用</a>
+        : <a className="btn primary" href="/dashboard/apps">去创建应用</a>}
+    </div>}
     {!resources.length && <div className="card sp-center">
       <Icon size={32} /><h2>暂无{title}</h2>
       <p className="muted">{isShop ? '添加数字发或 CatFK 店铺，选择已开通的渠道后自动匹配平台费率。' : '创建应用需要绑定店铺并验证回调域名。'}</p>
@@ -447,9 +568,17 @@ export default function Apps({ state, refresh }: PageProps) {
         {app ? <div>
           <p>{resource.methods.map(method => methods[method]).join(' · ')}　{resource.shops.length} 家店铺</p>
           <small>{resource.domains.join('、')}</small>
+          {(() => {
+            const missing = uncoveredMethods(resource.methods, resource.shops, state.shops)
+            return !!missing.length && <p role="alert" className="coverage-warning">
+              {missing.map(id => methods[id]).join('、')}没有可用的已绑定店铺，这类订单会建单失败。请编辑应用绑定对应店铺。
+            </p>
+          })()}
         </div> : <div>
-          <p>{platformName(resource.base)} · {channels[resource.channel]} · 优先级 {resource.priority}</p>
-          <p>{feeText(resource)}</p>
+          <p>{platformName(resource.base)} · {channelNames(resource)} · 优先级 {resource.priority}</p>
+          <p>{shopFeeText(resource)}</p>
+          {resource.enabled && !state.apps.some(item => item.shops.includes(resource.id)) &&
+            <p role="alert" className="coverage-warning">未绑定任何应用，不会被使用。请在<a href="/dashboard/apps">应用</a>里勾选它。</p>}
           <small>商品 ID　{resource.goods} · {hasToken(resource) ? '已配置 Token' : '免 Token'}</small>
           {!hasToken(resource) && <p className="muted">探测仅核对商品报价，请在商家中心确认渠道已开通。</p>}
           {resource.base === catfk && <p className="muted">
@@ -464,6 +593,6 @@ export default function Apps({ state, refresh }: PageProps) {
         </div>
       </section>
     })}</div>
-    {item && <Editor item={item} state={state} refresh={refresh} close={() => setItem(undefined)} />}
+    {item && <Editor item={item} state={state} refresh={refresh} close={() => setItem(undefined)} onCreatedShop={setCreated} />}
   </div>
 }

@@ -99,12 +99,12 @@
         <label>API 地址（HTTPS）<input name="base" required type="url" pattern="https://.+" placeholder="https://www.shuzifa.com/shopApi"></label>
         <label>店铺令牌<input name="token" type="password" autocomplete="new-password"></label>
         <label>商品 ID<input name="goods" required></label>
+        <div class="actions" id="shopChannels">
+          <label class="check"><input type="checkbox" name="channels" value="1">支付宝 · 1</label>
+          <label class="check"><input type="checkbox" name="channels" value="4" checked>微信 Native · 4</label>
+          <label class="check"><input type="checkbox" name="channels" value="5">微信 JSPay · 5</label>
+        </div>
         <div class="grid">
-          <label>支付渠道<select name="channel">
-            <option value="4">微信 Native · 4</option>
-            <option value="5">微信 JSAPI · 5</option>
-            <option value="1">支付宝 · 1</option>
-          </select></label>
           <label hidden>CatFK 保证金对应的单笔本金上限（元）<input name="principal_limit" inputmode="decimal" placeholder="留空由平台判断"></label>
           <label>优先级<input name="priority" type="number" required value="0"></label>
           <label>费率（%）<input name="rate" inputmode="decimal" required value="6"></label>

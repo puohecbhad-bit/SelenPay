@@ -121,34 +121,26 @@ type adapter struct {
 
 var backfillSlots = make(chan struct{}, 16)
 
-func (g *Gateway) shopCooling(id string) bool {
-	if id == "" {
-		return false
-	}
-	v, ok := g.shopHealth.Load(id)
+type shopRoute struct{ id, channel string }
+
+func (s Shop) route() shopRoute {
+	return shopRoute{s.ID, s.Channel}
+}
+
+func (g *Gateway) shopCooling(route shopRoute) bool {
+	v, ok := g.shopHealth.Load(route)
 	if !ok {
 		return false
 	}
-	until := v.(time.Time)
-	if until.IsZero() || !time.Now().Before(until) {
-		g.shopHealth.Delete(id)
+	if !time.Now().Before(v.(time.Time)) {
+		g.shopHealth.CompareAndDelete(route, v)
 		return false
 	}
 	return true
 }
 
-func (g *Gateway) markShopFailure(id string) {
-	if id == "" {
-		return
-	}
-	g.shopHealth.Store(id, time.Now().Add(15*time.Second))
-}
-
-func (g *Gateway) markShopHealthy(id string) {
-	if id == "" {
-		return
-	}
-	g.shopHealth.Delete(id)
+func (g *Gateway) markShopFailure(route shopRoute) {
+	g.shopHealth.Store(route, time.Now().Add(15*time.Second))
 }
 
 func (g *Gateway) adapter(s Shop) (*adapter, error) {
@@ -433,37 +425,32 @@ func (g *Gateway) create(ctx context.Context, o Order) (Order, error) {
 	n := fen(o.Money)
 	var overLimit, eligible bool
 	healthy, cooling := make([]Shop, 0, len(shops)), make([]Shop, 0, len(shops))
-	for _, s := range shops {
-		if !s.Enabled || s.method() != o.Type {
+	for _, shop := range shops {
+		if !shop.Enabled {
 			continue
 		}
-		if !s.allows(n) {
-			overLimit = true
-			continue
-		}
-		eligible = true
-		if g.shopCooling(s.ID) {
-			cooling = append(cooling, s)
-		} else {
-			healthy = append(healthy, s)
+		for _, id := range shop.Channels {
+			s := shop.forChannel(id)
+			if s.method() != o.Type {
+				continue
+			}
+			if !s.allows(n) {
+				overLimit = true
+				continue
+			}
+			eligible = true
+			if g.shopCooling(s.route()) {
+				cooling = append(cooling, s)
+			} else {
+				healthy = append(healthy, s)
+			}
 		}
 	}
-	ordered := healthy
-	if len(ordered) == 0 {
-		ordered = cooling
-	}
-	for _, s := range ordered {
+	// Preserve shop priority and channel order within each health group.
+	for _, s := range append(healthy, cooling...) {
 		if ctx.Err() != nil {
 			return o, ctx.Err()
 		}
-		if !s.Enabled || s.method() != o.Type {
-			continue
-		}
-		if !s.allows(n) {
-			overLimit = true
-			continue
-		}
-		eligible = true
 		// Validate the live bulk quote before reserving capacity.
 		if limit := fen(s.Single); limit > 0 && n > limit {
 			continue
@@ -471,85 +458,38 @@ func (g *Gateway) create(ctx context.Context, o Order) (Order, error) {
 		runtimeShop := s
 		runtimeShop.Token, err = g.openSecret(s.Token)
 		if err != nil {
-			g.markShopFailure(s.ID)
+			g.markShopFailure(s.route())
 			continue
 		}
 		a, err := g.adapter(runtimeShop)
 		if err != nil {
-			g.markShopFailure(s.ID)
+			g.markShopFailure(s.route())
 			continue
 		}
 		quoteCtx, quoteCancel := context.WithTimeout(ctx, 2500*time.Millisecond)
-		count, code, quoted, err := a.quote(quoteCtx, s, n)
+		count, code, quoted, err := a.quote(quoteCtx, runtimeShop, n)
 		quoteCancel()
 		if err != nil {
-			g.markShopFailure(s.ID)
+			g.markShopFailure(s.route())
 			continue
 		}
-		if err := g.reserve(&o, s, quoted); err != nil {
-			if old, e := g.existing(o); !errors.Is(e, sql.ErrNoRows) {
+		candidateOrder := o
+		if err := g.reserve(&candidateOrder, s, quoted); err != nil {
+			if old, e := g.existing(candidateOrder); !errors.Is(e, sql.ErrNoRows) {
 				return old, e
 			}
 			continue
 		}
-		submitted, e := g.submitQuote(ctx, o, s, a, count, code, quoted)
-		if errors.Is(e, errDisabledChannel) {
-			g.markShopFailure(s.ID)
-			continue
-		}
+		submitted, e := g.submitQuote(ctx, candidateOrder, s, a, count, code, quoted)
 		if e != nil {
-			g.markShopFailure(s.ID)
-		} else {
-			g.markShopHealthy(s.ID)
-		}
-		return submitted, e
-	}
-	// A healthy candidate is always preferred. A cooling candidate is used
-	// when no healthy shop was available at the start of this attempt.
-	if len(healthy) > 0 && len(cooling) > 0 {
-		for _, s := range cooling {
-			if ctx.Err() != nil {
-				return o, ctx.Err()
-			}
-			if !s.Enabled || s.method() != o.Type || !s.allows(n) {
-				continue
-			}
-			eligible = true
-			if limit := fen(s.Single); limit > 0 && n > limit {
-				continue
-			}
-			runtimeShop := s
-			runtimeShop.Token, err = g.openSecret(s.Token)
-			if err != nil {
-				continue
-			}
-			a, err := g.adapter(runtimeShop)
-			if err != nil {
-				continue
-			}
-			quoteCtx, quoteCancel := context.WithTimeout(ctx, 2500*time.Millisecond)
-			count, code, quoted, e := a.quote(quoteCtx, s, n)
-			quoteCancel()
-			if e != nil {
-				continue
-			}
-			if e = g.reserve(&o, s, quoted); e != nil {
-				if old, re := g.existing(o); !errors.Is(re, sql.ErrNoRows) {
-					return old, re
-				}
-				continue
-			}
-			submitted, e := g.submitQuote(ctx, o, s, a, count, code, quoted)
+			g.markShopFailure(s.route())
 			if errors.Is(e, errDisabledChannel) {
 				continue
 			}
-			if e != nil {
-				g.markShopFailure(s.ID)
-			} else {
-				g.markShopHealthy(s.ID)
-			}
-			return submitted, e
+		} else {
+			g.shopHealth.Delete(s.route())
 		}
+		return submitted, e
 	}
 	if overLimit && !eligible {
 		return o, errCatFKLimit
@@ -567,11 +507,7 @@ func (g *Gateway) submitQuote(ctx context.Context, o Order, s Shop, a *adapter, 
 	var denied *sz.Error
 	if errors.As(err, &denied) && denied.OrderChannelDisabled() {
 		a.invalidate()
-		res, e := g.db.Exec("DELETE FROM orders WHERE trade=$1 AND revision=0", o.Trade)
-		if e != nil {
-			return o, errUnknown
-		}
-		if rows, _ := res.RowsAffected(); rows != 1 {
+		if g.releaseDisabledOrder(o.Trade) != nil {
 			return o, errUnknown
 		}
 		return o, errDisabledChannel

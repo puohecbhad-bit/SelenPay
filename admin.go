@@ -119,14 +119,14 @@ func (g *Gateway) merchant(m Merchant) (Merchant, bool) {
 
 func (g *Gateway) shop(s Shop) (Shop, bool) {
 	s.Base = strings.TrimRight(s.Base, "/")
-	if !s.normalizePrincipalLimit() {
+	if !s.normalizeChannels() || !s.normalizePrincipalLimit() {
 		return s, false
 	}
 	if s.ID == "" {
 		s.usePlatformFee(nil)
 	}
 	u, err := url.Parse(s.Base)
-	if err != nil || u.Scheme != "https" || u.User != nil || u.Hostname() == "" || u.RawQuery != "" || u.Fragment != "" || s.Name == "" || s.Goods == "" || s.method() == "" || fen(s.Rate) < 0 || fen(s.Rate) > 10000 || fen(s.Minimum) < 0 || fen(s.Minimum) > 10000 || fen(s.Single) < 0 || fen(s.Daily) < 0 {
+	if err != nil || u.Scheme != "https" || u.User != nil || u.Hostname() == "" || u.RawQuery != "" || u.Fragment != "" || s.Name == "" || s.Goods == "" || fen(s.Single) < 0 || fen(s.Daily) < 0 {
 		return s, false
 	}
 	previous := ""
@@ -140,7 +140,7 @@ func (g *Gateway) shop(s Shop) (Shop, bool) {
 		if err != nil {
 			return s, false
 		}
-		previous = encode(old)
+		previous = old.snapshot
 		s.usePlatformFee(&old)
 		if s.Token == "" {
 			if old.Base != s.Base {
@@ -149,7 +149,7 @@ func (g *Gateway) shop(s Shop) (Shop, bool) {
 			s.Token = old.Token
 		}
 	}
-	if strings.TrimSpace(s.Token) == "" && !supportedShopBase(s.Base) {
+	if !s.validFees() || (strings.TrimSpace(s.Token) == "" && !supportedShopBase(s.Base)) {
 		return s, false
 	}
 	ok := storeConfig(g.db, "shops", s.ID, s, previous)
@@ -182,9 +182,9 @@ func (g *Gateway) admin(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	case "/admin/shop":
-		var s Shop
-		if decoder.Decode(&s) == nil {
-			if saved, ok := g.shop(s); ok {
+		var input shopRequest
+		if decoder.Decode(&input) == nil {
+			if saved, ok := g.shop(input.Shop); ok {
 				respond(w, 200, saved)
 				return
 			}
@@ -201,22 +201,14 @@ func (g *Gateway) admin(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			break
 		}
-		a, err := g.adapter(s)
-		if err != nil {
-			break
-		}
-		info, err := a.metadata(r.Context(), s, true)
-		if err != nil {
-			respond(w, 502, result{"msg": "店铺探测失败，请核对地址、令牌及商品"})
+		probe := g.probeShop(r.Context(), s)
+		out := probe.response()
+		if !probe.ok() {
+			out["msg"] = probe.message()
+			respond(w, 502, out)
 			return
 		}
-		channels := []string{}
-		for _, c := range info.channels {
-			if !c.Status.Set || c.Status.Value == 1 {
-				channels = append(channels, c.ID.String()+" "+c.Code)
-			}
-		}
-		respond(w, 200, result{"channels": channels, "goods": info.goods.Name, "price": amount(info.unit)})
+		respond(w, 200, out)
 		return
 	case "/admin/check", "/admin/resend":
 		var in struct {

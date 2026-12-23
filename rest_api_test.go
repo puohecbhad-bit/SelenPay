@@ -215,7 +215,7 @@ func TestRESTAuthenticationIsolationAndDisabledMerchant(t *testing.T) {
 	ownedTrade := restJSON(t, owned)["trade_no"].(string)
 	shop, err := readConfig[Shop](f.g.db, "shops", f.shop.ID)
 	require.NoError(t, err)
-	previousShop := encode(shop)
+	previousShop := shop.snapshot
 	shop.Daily = "0"
 	require.True(t, storeConfig(f.g.db, "shops", shop.ID, shop, previousShop))
 

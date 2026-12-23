@@ -28,3 +28,8 @@ body:has(.resource-editor[open]) { overflow:hidden }
   .merchant-center .row { gap:6px }
   .merchant-center .btn { font-size:13px; padding:8px }
 }
+.coverage-warning { font-size:14px; font-weight:500; margin:10px 0 0 }
+.coverage-warning a { text-decoration:underline }
+.coverage-notice { display:grid; gap:10px; border-color:#fff }
+.coverage-notice p { margin:0; color:var(--muted) }
+.coverage-notice .btn.primary { justify-self:start }

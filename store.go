@@ -25,19 +25,23 @@ type Merchant struct {
 }
 
 type Shop struct {
-	PrincipalLimit string `json:"principal_limit,omitempty"`
-	ID             string `json:"id"`
-	Name           string `json:"name"`
-	Base           string `json:"base"`
-	Token          string `json:"token,omitempty"`
-	Goods          string `json:"goods"`
-	Channel        string `json:"channel"`
-	Priority       int    `json:"priority"`
-	Enabled        bool   `json:"enabled"`
-	Rate           string `json:"rate"`
-	Minimum        string `json:"minimum"`
-	Single         string `json:"single"`
-	Daily          string `json:"daily"`
+	// Exact stored JSON for optimistic locking, even after normalization or routing.
+	snapshot       string
+	PrincipalLimit string                 `json:"principal_limit,omitempty"`
+	ID             string                 `json:"id"`
+	Name           string                 `json:"name"`
+	Base           string                 `json:"base"`
+	Token          string                 `json:"token,omitempty"`
+	Goods          string                 `json:"goods"`
+	Channel        string                 `json:"channel"`
+	Channels       []string               `json:"channels,omitempty"`
+	Fees           map[string]platformFee `json:"fees,omitempty"`
+	Priority       int                    `json:"priority"`
+	Enabled        bool                   `json:"enabled"`
+	Rate           string                 `json:"rate"`
+	Minimum        string                 `json:"minimum"`
+	Single         string                 `json:"single"`
+	Daily          string                 `json:"daily"`
 }
 
 type Summary struct {
@@ -46,6 +50,7 @@ type Summary struct {
 	Out      string `json:"out_trade_no"`
 	Upstream string `json:"upstream"`
 	Shop     string `json:"shop"`
+	Channel  string `json:"channel,omitempty"`
 	Name     string `json:"name"`
 	Type     string `json:"type"`
 	Money    string `json:"money"`
@@ -134,12 +139,27 @@ func encode(v any) string {
 	return string(b)
 }
 
+// Keep database decoding separate from HTTP input. In particular, an omitted
+// fee in a request must not implicitly retain a historical custom fee.
+func decodeConfig(data []byte, dst any) error {
+	if err := json.Unmarshal(data, dst); err != nil {
+		return err
+	}
+	if s, ok := dst.(*Shop); ok {
+		s.snapshot = string(data)
+		if !s.normalizeChannels() {
+			return errors.New("invalid shop channels")
+		}
+	}
+	return nil
+}
+
 func readConfig[T any](db *sql.DB, table, id string) (T, error) {
 	var v T
 	var data string
 	err := db.QueryRow("SELECT data FROM "+table+" WHERE id=$1", id).Scan(&data)
 	if err == nil {
-		err = json.Unmarshal([]byte(data), &v)
+		err = decodeConfig([]byte(data), &v)
 	}
 	return v, err
 }
@@ -157,7 +177,7 @@ func configs[T any](db *sql.DB, table string) ([]T, error) {
 		if err := rows.Scan(&data); err != nil {
 			return nil, err
 		}
-		if err := json.Unmarshal(data, &v); err != nil {
+		if err := decodeConfig(data, &v); err != nil {
 			return nil, err
 		}
 		result = append(result, v)
@@ -216,7 +236,11 @@ func (g *Gateway) reserve(o *Order, s Shop, amount int64) error {
 	if err != nil {
 		return err
 	}
-	res, err := tx.Exec("UPDATE shops SET data=data WHERE id=$1 AND data=$2", s.ID, encode(s))
+	snapshot := s.snapshot
+	if snapshot == "" {
+		snapshot = encode(s)
+	}
+	res, err := tx.Exec("UPDATE shops SET data=data WHERE id=$1 AND data=$2", s.ID, snapshot)
 	if err != nil {
 		return err
 	}
@@ -229,6 +253,7 @@ func (g *Gateway) reserve(o *Order, s Shop, amount int64) error {
 		return errors.New("shop limit")
 	}
 	o.Shop = s.ID
+	o.Channel = s.Channel
 	o.Base = s.Base
 	o.State = "creating"
 	o.Due = time.Now().Unix() + 120
@@ -241,6 +266,30 @@ func (g *Gateway) reserve(o *Order, s Shop, amount int64) error {
 		if _, err = tx.Exec("INSERT INTO cloud_meter(trade,uid,created) VALUES($1,$2,$3)", o.Trade, uid, o.Created); err != nil {
 			return err
 		}
+	}
+	return tx.Commit()
+}
+
+// Only an explicit upstream rejection permits a retry. Release the meter
+// atomically too, including on SQLite connections without FK cascades.
+func (g *Gateway) releaseDisabledOrder(trade string) error {
+	tx, err := g.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec("DELETE FROM orders WHERE trade=$1 AND revision=0", trade)
+	if err != nil {
+		return err
+	}
+	if rows, err := res.RowsAffected(); err != nil || rows != 1 {
+		return errConcurrentUpdate
+	}
+	if _, err = tx.Exec("DELETE FROM cloud_meter WHERE trade=$1", trade); err != nil {
+		return err
+	}
+	if _, err = tx.Exec("DELETE FROM subscriptions WHERE trade=$1 AND granted=0", trade); err != nil {
+		return err
 	}
 	return tx.Commit()
 }

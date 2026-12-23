@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"log"
 	"os"
@@ -134,7 +133,7 @@ func scopedConfigs[T any](db *sql.DB, kind, uid string) ([]T, error) {
 		if err = rows.Scan(&data); err != nil {
 			return nil, err
 		}
-		if err = json.Unmarshal(data, &cfg); err != nil {
+		if err = decodeConfig(data, &cfg); err != nil {
 			return nil, err
 		}
 		out = append(out, cfg)

@@ -22,7 +22,12 @@ export interface Shop extends ShopFee {
   name: string
   base: string
   goods: string
+  /** Legacy single channel; mirrors channels[0]. */
   channel: string
+  /** All enabled upstream channels for this shop (1/4/5). Older rows may omit it. */
+  channels?: string[]
+  /** Per-channel platform fee. Older rows may omit it; rate/minimum then apply to `channel`. */
+  fees?: Record<string, ShopFee>
   priority: number
   enabled: boolean
   has_token?: boolean

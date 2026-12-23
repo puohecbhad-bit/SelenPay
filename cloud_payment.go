@@ -2,7 +2,6 @@ package main
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"slices"
 	"strconv"
@@ -68,7 +67,7 @@ func (g *Gateway) routingShopConfigs(uid string, app *Merchant) ([]Shop, error) 
 		if err = rows.Scan(&data); err != nil {
 			return nil, err
 		}
-		if err = json.Unmarshal(data, &shop); err != nil {
+		if err = decodeConfig(data, &shop); err != nil {
 			return nil, err
 		}
 		shops = append(shops, shop)
