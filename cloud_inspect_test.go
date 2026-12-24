@@ -63,12 +63,27 @@ func TestShopInspectionReadOnly(t *testing.T) {
 func TestShopEmbedScope(t *testing.T) {
 	f := setup(t)
 	h := f.g.handler()
-	for _, path := range []string{"/dashboard/shops", "/login", "/dashboard", "/register"} {
+	for _, tc := range []struct {
+		path  string
+		allow bool
+	}{
+		{path: "/dashboard", allow: true},
+		{path: "/dashboard/shops", allow: true},
+		{path: "/dashboard/apps", allow: true},
+		{path: "/", allow: false},
+		{path: "/login", allow: false},
+		{path: "/docs", allow: false},
+	} {
 		w := httptest.NewRecorder()
-		h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		h.ServeHTTP(w, httptest.NewRequest("GET", tc.path, nil))
 		policy := w.Header().Get("Content-Security-Policy")
 		require.Contains(t, policy, "frame-ancestors 'none'")
-		require.Equal(t, path == "/dashboard/shops", strings.Contains(policy, "frame-src https://catfk.com https://www.shuzifa.com"))
+		require.Equal(t, tc.allow, strings.Contains(policy, "frame-src https://catfk.com https://www.shuzifa.com"))
+		if tc.allow {
+			require.NotContains(t, policy, "frame-src 'none'")
+		} else {
+			require.Contains(t, policy, "frame-src 'none'")
+		}
 	}
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest("POST", f.g.origin+"/cloud/inspect", strings.NewReader("{}"))

@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"mime"
 	"net/http"
+	"strings"
 )
 
 //go:embed cloudstatic
@@ -23,7 +24,7 @@ func (g *Gateway) registerCloud(mux *http.ServeMux) {
 	for _, path := range []string{"/{$}", "/login", "/register", "/verify", "/forgot", "/reset", "/docs", "/terms", "/privacy", "/dashboard", "/dashboard/"} {
 		mux.HandleFunc("GET "+path, func(w http.ResponseWriter, r *http.Request) {
 			frames := "frame-src 'none'; "
-			if r.URL.Path == "/dashboard/shops" || r.URL.Path == "/dashboard/shops/" {
+			if r.URL.Path == "/dashboard" || strings.HasPrefix(r.URL.Path, "/dashboard/") {
 				frames = "frame-src https://catfk.com https://www.shuzifa.com; "
 			}
 			w.Header().Set("Content-Security-Policy", frames+"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'")
