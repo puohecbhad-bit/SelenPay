@@ -383,10 +383,12 @@ td small { display: block; font-size: 12px; color: var(--muted) }
   font-weight: 600;
   letter-spacing: 4px;
   white-space: nowrap;
+  min-width: 0;
 }
 .sp-brand:hover { color: var(--primary); text-decoration: none }
 .sp-brand-mark {
   display: inline-flex; align-items: center; justify-content: center;
+  flex: none;
   width: 28px; height: 28px; border-radius: 5px;
   background: var(--primary);
   color: #ffffff;
@@ -394,6 +396,7 @@ td small { display: block; font-size: 12px; color: var(--muted) }
 }
 :root[data-theme="dark"] .sp-brand-mark { color: #0a1410 }
 .sp-brand:hover .sp-brand-mark { transform: rotate(-10deg) }
+.sp-brand-text { min-width: 0; overflow: hidden; text-overflow: ellipsis }
 .sp-brand-text em { font-style: normal; font-weight: 400; letter-spacing: 1px; color: var(--muted); font-size: 13px }
 
 .theme-icon { display: inline-flex; transition: transform 0.3s var(--ease-out) }
@@ -419,14 +422,14 @@ td small { display: block; font-size: 12px; color: var(--muted) }
   margin: 0 auto;
   gap: 12px;
 }
-.natfrp-nav-left { flex: 1; display: flex; align-items: center; gap: 10px; min-width: 0 }
+.natfrp-nav-left { flex: 1 1 0; display: flex; align-items: center; gap: 10px; min-width: 0 }
 .natfrp-nav-center {
-  flex-grow: 1;
+  flex: 0 0 auto;
   display: flex; align-items: center; justify-content: center; gap: 4px;
   height: 100%;
 }
 .natfrp-nav-right {
-  flex: 1;
+  flex: 1 1 0;
   display: flex; align-items: center; justify-content: flex-end; gap: 10px;
   min-width: 0;
 }
@@ -461,7 +464,7 @@ td small { display: block; font-size: 12px; color: var(--muted) }
 .n-menu-item[aria-expanded="true"] .n-menu-chevron { transform: rotate(180deg) }
 
 /* Naive UI Dropdown */
-.n-dropdown-wrap { position: relative; height: 100%; display: inline-flex; align-items: center }
+.n-dropdown-wrap { position: relative; height: 100%; display: inline-flex; align-items: center; min-width: 0 }
 .n-dropdown-menu {
   position: absolute; top: calc(100% + 4px); left: 50%; transform: translateX(-50%);
   transform-origin: top center;
@@ -506,7 +509,8 @@ td small { display: block; font-size: 12px; color: var(--muted) }
   border: 0; background: transparent;
   color: var(--text-2);
   font-size: 14px;
-  max-width: 220px;
+  min-width: 0;
+  max-width: min(220px, 100%);
   transition: color 0.18s var(--ease);
 }
 .natfrp-user-btn:hover { color: var(--primary-hover) }
@@ -612,6 +616,8 @@ a.n-stat-card:active { transform: translateY(0) scale(0.985) }
   gap: 16px;
   align-items: center;
 }
+.natfrp-profile-card > * { min-width: 0 }
+.natfrp-profile-card small { overflow-wrap: anywhere }
 .natfrp-moon-chip {
   width: 118px; height: 118px;
   border-radius: 50%;
@@ -629,6 +635,7 @@ a.n-stat-card:active { transform: translateY(0) scale(0.985) }
   padding-top: 12px;
   border-top: 1px solid var(--line);
 }
+.n-desc-item { min-width: 0; overflow-wrap: anywhere }
 .n-desc-item span { display: block; font-size: 12px; color: var(--muted) }
 .n-desc-item b { font-size: 14px; color: var(--text); font-weight: 500 }
 
@@ -699,6 +706,7 @@ a.n-stat-card:active { transform: translateY(0) scale(0.985) }
 .sp-redeem { justify-items: start }
 .sp-redeem label { width: 100% }
 .sp-account > div { padding-top: 14px; overflow-wrap: anywhere }
+.sp-account > div > * { min-width: 0; max-width: 100% }
 
 .site-footer {
   margin-top: auto;
@@ -853,6 +861,16 @@ body:has(dialog.sp-dialog[open]) { overflow: hidden }
   100% { border-color: var(--line); box-shadow: none }
 }
 
+@media (max-width: 1080px) {
+  .natfrp-nav { padding: 0 14px; gap: 8px }
+  .natfrp-nav-left { flex: 0 1 auto }
+  .natfrp-nav-right { flex: 0 0 auto; gap: 8px }
+  .natfrp-user-email { display: none }
+  .natfrp-user-btn { padding: 2px }
+  .n-menu-item { padding: 0 10px }
+  .sp-brand { letter-spacing: 2px }
+}
+
 @media (max-width: 900px) {
   .n-stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) }
   .sp-overview-grid, .sp-columns { grid-template-columns: minmax(0, 1fr) }
@@ -861,13 +879,34 @@ body:has(dialog.sp-dialog[open]) { overflow: hidden }
 @media (max-width: 780px) {
   .sp-menu-btn { display: inline-flex }
   .natfrp-nav-center { display: none }
-  .natfrp-nav { padding: 0 12px }
-  .natfrp-user-email { display: none }
-  .natfrp-user-btn { padding: 2px }
+  .natfrp-nav { padding: 0 12px; gap: 8px }
+  .natfrp-nav-left { flex: 1 1 auto; gap: 8px }
+  .natfrp-nav-right { flex: 0 0 auto; gap: 8px }
   .grid { grid-template-columns: minmax(0, 1fr) }
   .natfrp-profile-card { grid-template-columns: minmax(0, 1fr) 76px; gap: 12px; align-items: start }
-  .natfrp-profile-card small { overflow-wrap: anywhere }
   .natfrp-moon-chip { width: 76px; height: 76px; padding: 7px }
+}
+
+@media (max-width: 420px) {
+  .natfrp-nav { padding: 0 10px; gap: 6px }
+  .natfrp-nav-left { gap: 6px }
+  .natfrp-nav-right { gap: 6px }
+  .sp-brand { gap: 6px; font-size: 13px; letter-spacing: 0.6px }
+  .sp-brand-mark { width: 24px; height: 24px; border-radius: 4px }
+  .sp-brand-mark svg { width: 15px; height: 15px }
+  .sp-brand-text em { font-size: 11.5px; letter-spacing: 0.2px }
+}
+
+@media (max-width: 360px) {
+  .natfrp-nav { padding: 0 8px; gap: 4px }
+  .natfrp-nav-left { gap: 5px }
+  .natfrp-nav-right { gap: 4px }
+  .natfrp-nav .icon-btn { width: 30px; height: 30px; padding: 5px }
+  .natfrp-avatar { width: 30px; height: 30px; font-size: 12px }
+  .sp-brand { gap: 5px; font-size: 12.5px; letter-spacing: 0.4px }
+  .sp-brand-mark { width: 22px; height: 22px }
+  .sp-brand-mark svg { width: 14px; height: 14px }
+  .sp-brand-text em { font-size: 11px; letter-spacing: 0 }
 }
 
 @media (prefers-reduced-motion: reduce) {

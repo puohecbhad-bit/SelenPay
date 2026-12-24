@@ -469,8 +469,8 @@
   height: 58px;
   display: flex; align-items: center; justify-content: space-between; gap: 16px;
 }
-.public-header-inner nav { gap: 14px }
-.public-header-inner nav > a:not(.btn) { color: var(--text-2); font-size: 14px; font-weight: 500 }
+.public-header-inner nav { flex-wrap: nowrap; flex: none; gap: 14px }
+.public-header-inner nav > a:not(.btn) { color: var(--text-2); font-size: 14px; font-weight: 500; white-space: nowrap }
 .public-header-inner nav > a:not(.btn):hover { color: var(--primary); text-decoration: none }
 .public > main, .public > footer { width: min(1160px, 92%); margin-inline: auto }
 .public > footer { margin-top: auto; padding: 24px 0 }
@@ -656,6 +656,8 @@
 
 @media (max-width: 760px) {
   .sf-tabs-actions a:not(.sf-tab-cta) { display: none }
+  .public-header-inner { width: 100%; padding: 0 14px; gap: 10px }
+  .public-header-inner nav { gap: 10px }
   .reader > header { grid-template-columns: minmax(0, 1fr) 82px; gap: 14px; padding: 18px }
   .reader-moon-orb { width: 82px; height: 82px; padding: 8px }
   .reader-layout { grid-template-columns: minmax(0, 1fr); gap: 18px }
@@ -663,4 +665,27 @@
   .reader-layout > nav strong { grid-column: 1 / -1 }
   .docs section { padding: 16px }
   .docs pre { font-size: 12.5px; padding: 12px }
+}
+
+@media (max-width: 560px) {
+  .sf-tabs-group .sf-tab { padding: 0 9px; gap: 4px; font-size: 12.5px; letter-spacing: 0.02em }
+  .sf-tabs-actions { padding-right: 10px; gap: 6px }
+  .sf-tabs-actions a { font-size: 12.5px; padding: 5px 10px; white-space: nowrap }
+  .public-header-inner nav > a:not(.btn) { display: none }
+  .public-header-inner nav { gap: 8px }
+  .public-header-inner .btn.primary { padding: 5px 11px; font-size: 13px }
+}
+
+@media (max-width: 400px) {
+  .sf-tabs-group .sf-tab { padding: 0 7px; font-size: 12px; letter-spacing: 0 }
+  .sf-tabs-group .sf-tab svg { display: none }
+  .sf-tabs-actions { padding-right: 8px }
+  .sf-tabs-actions a { font-size: 12px; padding: 4px 9px }
+}
+
+@media (max-width: 360px) {
+  .public-header-inner { padding: 0 10px; gap: 6px }
+  .public-header-inner nav { gap: 6px }
+  .public-header-inner .icon-btn { width: 30px; height: 30px; padding: 5px }
+  .public-header-inner .btn.primary { padding: 4px 9px; font-size: 12.5px }
 }
