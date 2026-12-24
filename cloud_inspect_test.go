@@ -63,26 +63,35 @@ func TestShopInspectionReadOnly(t *testing.T) {
 func TestShopEmbedScope(t *testing.T) {
 	f := setup(t)
 	h := f.g.handler()
-	for _, tc := range []struct {
-		path  string
-		allow bool
-	}{
-		{path: "/dashboard", allow: true},
-		{path: "/dashboard/shops", allow: true},
-		{path: "/dashboard/apps", allow: true},
-		{path: "/", allow: false},
-		{path: "/login", allow: false},
-		{path: "/docs", allow: false},
-	} {
+	const (
+		publicCSP    = "frame-src 'none'; default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'"
+		dashboardCSP = "frame-src https://catfk.com https://www.shuzifa.com; default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'"
+	)
+	assertCSP := func(method, path, expected string) {
+		t.Helper()
 		w := httptest.NewRecorder()
-		h.ServeHTTP(w, httptest.NewRequest("GET", tc.path, nil))
-		policy := w.Header().Get("Content-Security-Policy")
-		require.Contains(t, policy, "frame-ancestors 'none'")
-		require.Equal(t, tc.allow, strings.Contains(policy, "frame-src https://catfk.com https://www.shuzifa.com"))
-		if tc.allow {
-			require.NotContains(t, policy, "frame-src 'none'")
-		} else {
-			require.Contains(t, policy, "frame-src 'none'")
+		h.ServeHTTP(w, httptest.NewRequest(method, path, nil))
+		require.Equal(t, http.StatusOK, w.Code, method+" "+path)
+		require.Equal(t, []string{expected}, w.Header().Values("Content-Security-Policy"), method+" "+path)
+		require.Equal(t, expected, w.Header().Get("Content-Security-Policy"), method+" "+path)
+		require.Contains(t, expected, "frame-ancestors 'none'")
+		require.Contains(t, expected, "base-uri 'none'")
+		require.Contains(t, expected, "object-src 'none'")
+		require.Contains(t, expected, "form-action 'self'")
+	}
+	for _, method := range []string{"GET", "HEAD"} {
+		for _, path := range []string{"/", "/login", "/register", "/verify", "/forgot", "/reset", "/docs", "/terms", "/privacy"} {
+			assertCSP(method, path, publicCSP)
+		}
+		for _, path := range []string{"/dashboard", "/dashboard/", "/dashboard/shops", "/dashboard/apps", "/dashboard/orders", "/dashboard/settings"} {
+			assertCSP(method, path, dashboardCSP)
+		}
+		for _, path := range []string{"/dashboardX", "/dashboard-old", "/dashboards", "/foo/dashboard"} {
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, httptest.NewRequest(method, path, nil))
+			policy := strings.Join(w.Header().Values("Content-Security-Policy"), "\n")
+			require.NotContains(t, policy, "frame-src https://catfk.com https://www.shuzifa.com", method+" "+path)
+			require.NotEqual(t, dashboardCSP, w.Header().Get("Content-Security-Policy"), method+" "+path)
 		}
 	}
 	w := httptest.NewRecorder()
