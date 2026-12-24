@@ -63,7 +63,7 @@ func TestCheckinFirstStateAndValidation(t *testing.T) {
 
 	rec, out := c.request(t, "POST", "/cloud/checkin", `{}`, true)
 	require.Equal(t, 200, rec.Code, rec.Body.String())
-	require.Equal(t, "签到成功，随机获得 5 单当月收单额度", out["msg"])
+	require.Equal(t, "签到成功，随机获得 5 单当月订单额度", out["msg"])
 	require.EqualValues(t, 5, out["bonus"])
 	require.EqualValues(t, 35, out["quota"])
 	require.EqualValues(t, 30, out["base_quota"])

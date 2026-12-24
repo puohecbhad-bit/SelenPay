@@ -265,6 +265,6 @@ func (g *Gateway) cloudCheckin(w http.ResponseWriter, r *http.Request, u cloudAc
 		return
 	}
 	data["bonus"] = reward
-	data["msg"] = fmt.Sprintf("签到成功，随机获得 %d 单当月收单额度", reward)
+	data["msg"] = fmt.Sprintf("签到成功，随机获得 %d 单当月订单额度", reward)
 	respond(w, 200, data)
 }
