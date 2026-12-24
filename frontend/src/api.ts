@@ -94,6 +94,9 @@ export interface State {
 export interface PageProps {
   state: State
   refresh: () => Promise<void>
+  pathname?: string
+  search?: string
+  navigate?: (path: string) => void
 }
 
 export async function api<T = any>(path: string, body?: unknown): Promise<T> {

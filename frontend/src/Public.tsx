@@ -1,43 +1,310 @@
-import { useEffect, useState, type FormEvent } from 'react'
-import { ArrowRight, BookOpen, CodeXml, Layers, Radio } from 'lucide-react'
+import { useEffect, useState, type CSSProperties, type FormEvent } from 'react'
+import {
+  ArrowRight, BookOpen, Bot, ChevronDown, CodeXml, Crown, Gem, Home as HomeIcon,
+  Info, Layers, Radio, Rocket, ShieldCheck, Sparkles, Tag, User,
+} from 'lucide-react'
 import { api } from './api'
-import { Brand, CharacterMoon, CopyValue, SiteFooter, SupportEmail } from './ui'
+import { AgentGuideDialog, originFromEvent, type ModalOrigin } from './AgentGuide'
+import { ToastHost, useTheme } from './theme'
+import { Brand, CharacterMoon, CopyValue, SiteFooter, Starfield, SupportEmail, ThemeToggle } from './ui'
 import Cap from './Cap'
 import { Legal, policyVersion, Reader } from './Legal'
 import { paymentExample } from './paymentExample'
 import './public.css'
 
-const path = location.pathname.replace(/\/+$/, '')
 const titles: Record<string, string> = {
   '/login': '登录', '/register': '注册账户', '/verify': '验证邮箱',
   '/forgot': '找回密码', '/reset': '重置密码', '/docs': '接入文档',
   '/terms': '服务条款', '/privacy': '隐私政策',
 }
 
-function Home() {
-  return <>
-    <section className="landing">
-      <div className="landing-text">
-        <h1>支付接入中间件，<br />连接易支付。</h1>
-        <p>SelenPay Cloud 是支付接入与回调中间件。<br />连接数字发或 CatFK，跟踪订单回调，不经手商户资金。</p>
-        <p className="landing-notice">由个人独立运营。SelenPay Cloud 与数字发、云猫寄售（CatFK）不存在隶属、代理、合作、授权、官方运营或背书关系，仅提供对这些第三方店铺接口的技术接入中间件。运营方不具备且不提供结算、分账、提现、资金托管或代收资质，资金不经过 SelenPay Cloud。</p>
-        <div className="row">
-          <a className="btn primary" href="/register">开始接入 <ArrowRight /></a>
-          <a className="btn" href="/docs"><BookOpen />接入文档</a>
-        </div>
-      </div>
-      <CharacterMoon />
-    </section>
-    <section className="landing-features">
-      <article><CodeXml /><h2>易支付 V1</h2><p>支持页面跳转和原生下单，保留现有商户端的接入方式。</p></article>
-      <article><Layers /><h2>支付接入与分流</h2><p>按应用绑定店铺，设置优先级与限额。费率按平台和支付渠道自动匹配。</p></article>
-      <article><Radio /><h2>支付通知追踪</h2><p>查看回调耗时与失败原因，主动查单或重发已付款通知。</p></article>
-    </section>
-  </>
+const demoTabs = [
+  {
+    id: 'rest',
+    label: 'REST JSON',
+    code: `POST /api/v1/payments
+Authorization: Bearer <PID>:<KEY>
+
+{
+  "out_trade_no": "order-20261223-001",
+  "type": "wxpay",
+  "money": "10.00",
+  "name": "账户充值",
+  "notify_url": "https://merchant.example/notify"
 }
 
-function Auth() {
-  const [step, setStep] = useState({ path, email: new URLSearchParams(location.search).get('email') || '', msg: '' })
+// 200 OK -> { pay_url, qr_image_url, trade_no, pay_amount }`,
+  },
+  {
+    id: 'epay',
+    label: '易支付 V1',
+    code: `POST /mapi.php  (application/x-www-form-urlencoded)
+
+pid=966185786
+&type=wxpay
+&out_trade_no=order-20261223-001
+&notify_url=https://merchant.example/notify
+&name=账户充值
+&money=10.00
+&sign=<md5_sign>&sign_type=MD5`,
+  },
+  {
+    id: 'route',
+    label: '多渠道自动分流',
+    code: `App [wxpay, alipay]
+ └─ Shop A (Priority 1, Channels: [1, 4, 5])
+     ├─ alipay -> 支付宝 PC (渠道 1)
+     └─ wxpay  -> 微信 Native (渠道 4)
+                  └─ 若渠道未开通/报价失败
+                     └─ 自动回退 微信 JSPay (渠道 5)`,
+  },
+] as const
+
+const landingPlans = [
+  {
+    id: 'free', name: 'Free', price: '免费',
+    icon: User, quota: '30 单 / 月', apps: '1 个', shops: '1 家', logs: '3 天', featured: false,
+  },
+  {
+    id: 'starter', name: 'Starter', price: '¥10 / 30天',
+    icon: Rocket, quota: '1,000 单 / 月', apps: '3 个', shops: '2 家', logs: '7 天', featured: true,
+  },
+  {
+    id: 'pro', name: 'Pro', price: '¥30 / 30天',
+    icon: Gem, quota: '10,000 单 / 月', apps: '10 个', shops: '10 家', logs: '30 天', featured: false,
+  },
+  {
+    id: 'business', name: 'Business', price: '¥99 / 30天',
+    icon: Crown, quota: '50,000 单 / 月', apps: '50 个', shops: '30 家', logs: '90 天', featured: false,
+  },
+] as const
+
+function Home() {
+  const [tab, setTab] = useState<(typeof demoTabs)[number]['id']>('rest')
+  const [activeBoard, setActiveBoard] = useState<'index' | 'intro' | 'price' | 'about'>('index')
+  const [agentOrigin, setAgentOrigin] = useState<ModalOrigin | null>(null)
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('IntersectionObserver' in window)) return
+    const revealEls = document.querySelectorAll('.sf-reveal')
+    const revealObs = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('in')
+          revealObs.unobserve(entry.target)
+        }
+      }
+    }, { threshold: 0.12 })
+    revealEls.forEach(el => revealObs.observe(el))
+
+    const boardIds = ['index', 'intro', 'price', 'about'] as const
+    const onScroll = () => {
+      if (window.innerWidth > 960) {
+        const idx = Math.min(boardIds.length - 1, Math.max(0, Math.round(window.scrollY / Math.max(1, window.innerHeight))))
+        setActiveBoard(boardIds[idx])
+        return
+      }
+      const y = window.scrollY + window.innerHeight * 0.35
+      let current: (typeof boardIds)[number] = 'index'
+      for (const id of boardIds) {
+        const el = document.getElementById(id)
+        if (el && el.offsetTop <= y) current = id
+      }
+      setActiveBoard(current)
+    }
+    if (location.hash) {
+      const targetId = location.hash.slice(1) as (typeof boardIds)[number]
+      const idx = boardIds.indexOf(targetId)
+      if (idx > 0) {
+        if (window.innerWidth > 960) window.scrollTo({ top: idx * window.innerHeight })
+        else document.getElementById(targetId)?.scrollIntoView()
+        onScroll()
+      }
+    }
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => {
+      revealObs.disconnect()
+      window.removeEventListener('scroll', onScroll)
+    }
+  }, [])
+
+  const scrollToBoard = (id: 'index' | 'intro' | 'price' | 'about') => (event: React.MouseEvent<HTMLAnchorElement>) => {
+    event.preventDefault()
+    const order = { index: 0, intro: 1, price: 2, about: 3 }
+    if (window.innerWidth > 960) {
+      window.scrollTo({ top: order[id] * window.innerHeight, behavior: 'smooth' })
+    } else if (id === 'index') {
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+    } else {
+      document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' })
+    }
+  }
+
+  const activeDemo = demoTabs.find(item => item.id === tab) ?? demoTabs[0]
+
+  return <div className="sf-landing">
+    <section id="index" className="sf-board sf-board-index">
+      <Starfield density={140} />
+      <div className="sf-tabs-row">
+        <div className="sf-tabs-group">
+          <a href="#index" onClick={scrollToBoard('index')} className={`sf-tab${activeBoard === 'index' ? ' active' : ''}`}><HomeIcon size={15} /><span>首页</span></a>
+          <a href="#intro" onClick={scrollToBoard('intro')} className={`sf-tab${activeBoard === 'intro' ? ' active' : ''}`}><Layers size={15} /><span>特性</span></a>
+          <a href="#price" onClick={scrollToBoard('price')} className={`sf-tab${activeBoard === 'price' ? ' active' : ''}`}><Tag size={15} /><span>定价</span></a>
+          <a href="#about" onClick={scrollToBoard('about')} className={`sf-tab${activeBoard === 'about' ? ' active' : ''}`}><Info size={15} /><span>关于</span></a>
+        </div>
+        <div className="sf-tabs-actions">
+          <a href="/docs">接入文档</a>
+          <a href="/login">登录</a>
+          <a href="/dashboard" className="sf-tab-cta">管理面板</a>
+        </div>
+      </div>
+
+      <div className="sf-hero-grid">
+        <div>
+          <div className="sf-eyebrow"><Sparkles size={14} /> 易支付 V1 · REST JSON · 多渠道分流</div>
+          <h1 className="sf-bigtext">SELENPAY CLOUD</h1>
+          <h2 className="sf-slogan">支付接入中间件，连接易支付。</h2>
+          <p className="sf-sub">
+            连接数字发 / CatFK 店铺，提供双协议建单、多渠道分流与异步回调追踪，不经手商户资金。
+          </p>
+          <div className="sf-actions">
+            <a href="/register" className="sf-pill-btn solid">注册账号 <ArrowRight size={17} /></a>
+            <a href="/dashboard" className="sf-pill-btn">管理面板</a>
+            <button type="button" className="sf-pill-btn"
+              onClick={e => setAgentOrigin(originFromEvent(e) ?? { x: window.innerWidth / 2, y: window.innerHeight / 2 })}>
+              <Bot size={16} /> Agent 接入
+            </button>
+            <a href="/docs" className="sf-pill-btn"><BookOpen size={16} /> 接入文档</a>
+          </div>
+        </div>
+        <div className="sf-hero-moon">
+          <CharacterMoon />
+        </div>
+      </div>
+      <a className="sf-float-down" href="#intro" onClick={scrollToBoard('intro')} aria-label="向下查看特性">
+        <ChevronDown size={28} />
+      </a>
+    </section>
+
+    <section id="intro" className="sf-board sf-board-intro">
+      <a href="#intro" onClick={scrollToBoard('intro')} className="sf-tab"><Layers size={15} /><span>特性</span></a>
+      <div className="sf-intro-grid">
+        <div>
+          <h2 className="sf-board-heading">为什么选择 SelenPay Cloud？</h2>
+          <div className="sf-feature-list">
+            <article className="sf-feature-item sf-reveal" style={{ '--delay': '0ms' } as CSSProperties}>
+              <div className="sf-feature-icon"><CodeXml size={20} /></div>
+              <div>
+                <h3>易支付 V1 &amp; REST JSON 双协议</h3>
+                <p>兼容 submit / mapi / api 签名，同时支持 REST 支付链接与二维码直出。</p>
+              </div>
+            </article>
+            <article className="sf-feature-item sf-reveal" style={{ '--delay': '90ms' } as CSSProperties}>
+              <div className="sf-feature-icon"><Layers size={20} /></div>
+              <div>
+                <h3>单店多渠道与自动分流</h3>
+                <p>同一商品可同时启用支付宝 PC、微信 Native 与 JSPay，按优先级与限额自动路由。</p>
+              </div>
+            </article>
+            <article className="sf-feature-item sf-reveal" style={{ '--delay': '180ms' } as CSSProperties}>
+              <div className="sf-feature-icon"><Radio size={20} /></div>
+              <div>
+                <h3>可追踪回调与每日签到</h3>
+                <p>记录每次通知耗时与原因，支持主动查单重发；每日签到随机 +1~10 单额度。</p>
+              </div>
+            </article>
+          </div>
+        </div>
+        <div className="sf-demo-card sf-reveal" style={{ '--delay': '120ms' } as CSSProperties}>
+          <div className="sf-demo-bar">
+            <div className="sf-dots"><i /><i /><i /></div>
+            <div className="sf-demo-tabs" role="tablist" aria-label="协议示例">
+              {demoTabs.map(item => <button key={item.id} type="button" role="tab"
+                aria-selected={tab === item.id} onClick={() => setTab(item.id)}>{item.label}</button>)}
+            </div>
+          </div>
+          <div className="sf-demo-body">
+            <pre><code>{activeDemo.code}</code></pre>
+            <div className="sf-demo-steps">
+              <div><b>1. 免 Token 探测</b>一键获取渠道报价</div>
+              <div><b>2. 金额核验</b>实时比对建单实付</div>
+              <div><b>3. 指数退避回调</b>自动重试 12 次</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <a className="sf-float-down" href="#price" onClick={scrollToBoard('price')} aria-label="向下查看套餐定价">
+        <ChevronDown size={28} />
+      </a>
+    </section>
+
+    <section id="price" className="sf-board sf-board-price">
+      <a href="#price" onClick={scrollToBoard('price')} className="sf-tab"><Tag size={15} /><span>定价</span></a>
+      <div className="sf-price-wrap">
+        <h2 className="sf-board-heading">套餐配额</h2>
+        <p className="sf-price-sub">按自然月统计已确认订单，不自动续费；每日签到随机 +1~10 单。</p>
+        <div className="sf-plans">
+          {landingPlans.map((plan, idx) => {
+            const Icon = plan.icon
+            return <div key={plan.id}
+              className={`sf-plan sf-reveal${plan.featured ? ' featured' : ''}`}
+              style={{ '--delay': `${idx * 80}ms` } as CSSProperties}>
+              <div className="sf-level">
+                <div className="sf-level-icon"><Icon size={28} /></div>
+                <span>{plan.name}</span>
+              </div>
+              <div className="sf-quota">
+                <div className="sf-quota-item"><span>月订单额度</span><b>{plan.quota}</b></div>
+                <div className="sf-quota-item"><span>应用上限</span><b>{plan.apps}</b></div>
+                <div className="sf-quota-item"><span>店铺上限</span><b>{plan.shops}</b></div>
+                <div className="sf-quota-item"><span>回调日志</span><b>{plan.logs}</b></div>
+                <div className="sf-quota-item"><span>每日签到</span><b>随机 +1~10 单</b></div>
+              </div>
+              <a href={plan.id === 'free' ? '/register' : '/dashboard/billing'} className="sf-price-cta">
+                {plan.price} <ArrowRight size={15} />
+              </a>
+            </div>
+          })}
+        </div>
+      </div>
+      <a className="sf-float-down" href="#about" onClick={scrollToBoard('about')} aria-label="向下查看关于与声明">
+        <ChevronDown size={28} />
+      </a>
+    </section>
+
+    <section id="about" className="sf-board sf-board-about">
+      <a href="#about" onClick={scrollToBoard('about')} className="sf-tab"><Info size={15} /><span>关于</span></a>
+      <Starfield density={300} />
+      <div className="sf-about-inner">
+        <h2 className="sf-board-heading">关于 SelenPay Cloud</h2>
+        <div className="sf-notice-card sf-reveal">
+          <div className="row" style={{ marginBottom: 10, color: '#7fe7c4', fontWeight: 600 }}>
+            <ShieldCheck size={18} /> 独立运营与技术边界声明
+          </div>
+          由个人独立运营。SelenPay Cloud 与数字发、云猫寄售（CatFK）不存在隶属、代理、合作、授权、官方运营或背书关系，仅提供对这些第三方店铺接口的技术接入中间件。运营方不具备且不提供结算、分账、提现、资金托管或代收资质，资金不经过 SelenPay Cloud。
+        </div>
+        <div className="sf-about-links sf-reveal" style={{ '--delay': '90ms' } as CSSProperties}>
+          <a href="/register">立即注册</a>
+          <a href="/login">登录控制台</a>
+          <a href="/docs">接入文档</a>
+          <a href="/terms">服务条款</a>
+          <a href="/privacy">隐私政策</a>
+        </div>
+        <div style={{ color: 'rgba(255,255,255,0.58)', fontSize: 13.5 }}>
+          技术支持与交易核查：<SupportEmail />
+        </div>
+      </div>
+    </section>
+    {agentOrigin && <AgentGuideDialog origin={agentOrigin} close={() => setAgentOrigin(null)} />}
+  </div>
+}
+
+function Auth({ initialPath }: { initialPath: string }) {
+  const [step, setStep] = useState({
+    path: initialPath,
+    email: typeof window !== 'undefined' ? new URLSearchParams(location.search).get('email') || '' : '',
+    msg: '',
+  })
   return <AuthForm key={step.path} {...step} advance={(url, email, msg) => {
     history.replaceState(null, '', url)
     document.title = `${titles[url]} · SelenPay Cloud`
@@ -167,12 +434,18 @@ function Example() {
 }
 
 function Docs() {
-  return <Reader title="易支付 V1 接入文档"
-    intro="从连接第一家店铺到验收第一笔订单。已有易支付客户端可直接配置网关，自己开发的服务端可运行 Python 示例。"
-    contents={[['start', '注册与开店'], ['gateway', 'AI Gateway 接入范本'], ['domains', '域名与应用'], ['amount', '分流、费用与限额'],
-      ['api', '下单接口'], ['query', '查询接口'], ['rest', 'REST JSON 接口'], ['sign', '签名与幂等'], ['notify', '回调与对账'],
-      ['example', 'Python 示例'], ['checklist', '上线验收'], ['troubleshooting', '常见故障']]}>
-    <section id="start" className="card stack">
+  const [agentOrigin, setAgentOrigin] = useState<ModalOrigin | null>(null)
+  return <>
+    <Reader title="接入文档"
+      intro="支持易支付 V1 与 REST JSON，可一键复制 AI Agent 接入提示词。"
+      actions={<button type="button" className="btn primary"
+        onClick={e => setAgentOrigin(originFromEvent(e) ?? { x: window.innerWidth / 2, y: window.innerHeight / 2 })}>
+        <Bot size={15} /> Agent 一键接入
+      </button>}
+      contents={[['start', '注册与开店'], ['gateway', 'AI Gateway 接入范本'], ['domains', '域名与应用'], ['amount', '分流、费用与限额'],
+        ['api', '下单接口'], ['query', '查询接口'], ['rest', 'REST JSON 接口'], ['sign', '签名与幂等'], ['notify', '回调与对账'],
+        ['example', 'Python 示例'], ['checklist', '上线验收'], ['troubleshooting', '常见故障']]}>
+    <section id="start" className="stack">
       <h2>01　注册与开店</h2>
       <CopyValue label="网关地址 · PUBLIC_URL" value={location.origin} />
       <p>准备一个可收信的邮箱、有权使用的数字发或 CatFK 店铺、可修改 DNS 的域名和可接收公网 HTTPS 请求的服务端。商户业务系统发起订单，SelenPay Cloud 选择绑定店铺、生成收银台并查单，确认支付状态后再通知你的服务端。SelenPay Cloud 只提供接入、回调与对账能力。</p>
@@ -185,7 +458,7 @@ function Docs() {
         <li>如需查询店铺已开通的渠道，可在“高级设置”填写对应平台的店铺 Token。编辑时留空保留原 Token，勾选“保存时清除已存 Token”并保存即可改用免 Token 模式。</li>
         <li>检测只查询商品、渠道和起购数量的报价，不下单、不自动保存。商品 ID 允许 1–128 个英文字母、数字、下划线或短横线。请核对回填值与渠道，填写限额和优先级，启用并保存，再点“探测”。切换平台会清空商品与 Token。提供 Token 后若查询失败，系统不会自动改用免 Token 模式。</li>
       </ol>
-      <p>在<a href="/dashboard/billing">套餐与用量</a>核对资源额度。停用的应用和店铺仍占用配置名额。套餐周期与 UTC+8 自然月的订单计数分别计算。有效账户每日可按北京时间（UTC+8）在控制台签到 1 次，随机领取 1~10 单当月免费收单额度，当月有效、不跨月结转。</p>
+      <p>在<a href="/dashboard/billing">套餐与用量</a>核对资源额度。停用的应用和店铺仍占用配置名额。套餐周期与 UTC+8 自然月的订单计数分别计算。有效账户每日可按北京时间（UTC+8）在控制台签到 1 次，随机领取 1~10 单当月订单额度，当月有效、不跨月结转。</p>
     </section>
     <section id="gateway" className="stack">
       <h2>02　AI Gateway 接入范本</h2>
@@ -243,7 +516,7 @@ function Docs() {
       <p>重置后旧密钥立即失效，后续通知使用新密钥。停用应用会阻止新下单，历史订单仍可对账和通知。停用店铺不影响历史查单。</p>
     </section>
     <section id="amount" className="stack">
-      <h2>03　分流、费用与限额</h2>
+      <h2>04　分流、费用与限额</h2>
       <p>系统从应用绑定的已启用店铺中按支付方式筛选。优先级数字越小越先尝试，同值按店铺 ID 升序。检查本金上限、库存、购买量、实时报价及实付限额后选择一个店铺，不拆单。仅在尚未建单或上游明确拒绝该渠道时尝试下一家，结果不明时停止分流。</p>
       <div className="table-wrap"><table>
         <thead><tr><th>店铺平台</th><th>渠道 ID 与支付方式</th><th>预设费率</th><th>每单最低</th></tr></thead>
@@ -259,8 +532,8 @@ function Docs() {
       <p>CatFK 以店铺保证金对应的最高可收本金为准。选填后台显示的上限，勿填保证金余额。本金可等于上限，不含手续费。超过时跳过该店铺，留空或填 0 由平台判断。数字发无需保证金。</p>
       <p>单笔实付限额与每日累计实付限额均含手续费，0 表示网关不额外限制。按店铺配置和 UTC+8 建单日预占实付额度，待付及过期未关闭订单也计入。套餐则按确认付款的自然月计单，待付款先占名额 15 分钟。套餐到期或用量不足会阻止新单。</p>
     </section>
-    <section id="api" className="card stack">
-      <h2>04　下单接口</h2>
+    <section id="api" className="stack">
+      <h2>05　下单接口</h2>
       <p>使用 UTF-8 和 <code>application/x-www-form-urlencoded</code>。JSON 成功返回 code=1，业务错误返回 code=-1。查询建议用 POST，避免密钥进入网址和日志。</p>
       <div className="table-wrap"><table><thead><tr><th>路径</th><th>方法</th><th>参数与结果</th></tr></thead>
         <tbody>
@@ -293,7 +566,7 @@ function Docs() {
       </ul>
     </section>
     <section id="query" className="stack">
-      <h2>05　查询接口</h2>
+      <h2>06　查询接口</h2>
       <p>在服务端向 <code>/api.php</code> 提交表单。通用参数为 <code>act</code>、<code>pid</code> 和应用密钥 <code>key</code>。这里直接校验密钥，无需 sign。避免自动跟随重定向、记录请求体或把查询链接交给浏览器。</p>
       <pre><code>{`printf '%s' "$KEY" | curl --silent --show-error --request POST "$PUBLIC_URL/api.php" \\
   --data-urlencode act=order --data-urlencode "pid=$PID" \\
@@ -309,8 +582,8 @@ function Docs() {
       <p><strong>orders · 商户列表。</strong>可选 <code>page</code> 从 1 开始，<code>limit</code> 为 1–50，默认或超范围时取 20。按创建时间和网关单号倒序返回 code、msg、data 数组和本页条数 count。各行含上表字段及 <code>state</code>（creating、pending、unknown、paid、expired），不含逐行 code 或 msg。</p>
       <p><strong>query · 商户信息。</strong>无需附加参数。除 code、msg 外，返回 pid、整数 active（1 启用、0 停用）及历史订单总数 orders。active 不代表套餐额度或渠道可用。SelenPay Cloud 不提供余额、结算、分账、提现、资金托管、代收、退款或上游关单接口。</p>
     </section>
-    <section id="rest" className="card stack">
-      <h2>REST JSON 接口（链接与二维码）</h2>
+    <section id="rest" className="stack">
+      <h2>07　REST JSON 接口（链接与二维码）</h2>
       <p>除易支付 V1 外，自研服务端可使用 REST JSON 接口直接建单与查单，一次获取收银台链接、二维码原文、二维码图片地址与上游支付链接。该接口不替代易支付 V1，也不改变服务端回调格式或技术中间件边界。</p>
       <div className="table-wrap"><table><thead><tr><th>路径</th><th>方法</th><th>说明</th></tr></thead><tbody>
         <tr><td><code>/api/v1/payments</code></td><td>POST</td><td>JSON 建单，返回收银台链接、二维码与实付信息（同单号同参数幂等复用）</td></tr>
@@ -331,16 +604,16 @@ function Docs() {
       </tbody></table></div>
       <p>所有错误响应统一返回 HTTP 4xx/5xx 与 <code>{'{"error":{"code":"...","message":"..."}}'}</code>。请勿仅凭用户打开或跳转收银台判定入账，仍须以签名回调加服务端查单为准。</p>
     </section>
-    <section id="sign" className="card stack">
-      <h2>06　签名与幂等</h2>
+    <section id="sign" className="stack">
+      <h2>08　签名与幂等</h2>
       <p>跳过 sign、sign_type 和空值，按字段名 ASCII 升序将未编码的 key=value 用 &amp; 连接，末尾直接追加 KEY。对 UTF-8 字节计算 MD5，取小写十六进制，最后再编码表单。</p>
       <p>以下是排序后的示例。末尾紧接真实密钥，不加连接符或字段名。空格、中文、小数位数和 URL 按原始字符串参与计算。接收通知时先解码一次，拒绝重复键，再按同一规则验签。</p>
       <pre><code>money=1.00&amp;name=接入验收&amp;notify_url=https://pay.example.com/notify&amp;out_trade_no=demo-001&amp;pid=123456789&amp;type=wxpay</code></pre>
       <p>以 <code>(pid, out_trade_no)</code> 作为业务唯一键。先落库，再生成付款请求。仅待付且建单未满 15 分钟的订单可复用。重试要保持本金、方式、名称、最终通知和返回地址、附加参数一致。已结束订单应查单，创建中或结果不明时不要换号重下。</p>
       <p>MD5 仅用于 V1 兼容。始终走 HTTPS，使用恒定时间比较签名。不要记录请求体、完整查询串和收银台路径。</p>
     </section>
-    <section id="notify" className="card stack">
-      <h2>07　回调与对账</h2>
+    <section id="notify" className="stack">
+      <h2>09　回调与对账</h2>
       <p>支付确认后，网关以 GET 请求 notify_url，携带 pid、trade_no、out_trade_no、type、name、money、trade_status=TRADE_SUCCESS、可选 param 和签名。</p>
       <p>签名字段为 <code>sign</code> 和 <code>sign_type=MD5</code>，不含实付或手续费。网关签名后将字段写入通知 URL，覆盖同名参数。原 URL 的其他参数不参与网关签名。建议使用无查询串的独立路径。付款后提供的返回链接也带签名，浏览器访问它不构成付款凭证。</p>
       <ol>
@@ -352,7 +625,7 @@ function Docs() {
       <p>网关依据上游交易号查单，核对建单确认额与冻结实付额。上游有返回金额时必须精确匹配。建单约 3 秒后开始核查，正常情况下前 5 分钟约每 5 秒，随后约每 15 秒。满 15 分钟收银台停止展示付款入口，后台仍约每 10 分钟核查迟到付款。网络错误、缺失凭证或排队会影响核查。</p>
     </section>
     <section id="example" className="stack">
-      <h2>08　运行签名与回调示例</h2>
+      <h2>10　运行签名与回调示例</h2>
       <p>示例仅用 Python 标准库。下载到可写的独立目录，通过服务端环境注入 <code>PUBLIC_URL</code>、<code>PID</code>、<code>KEY</code>、<code>NOTIFY_URL</code>。网关地址取本页顶部的值。通知地址使用已验证的 HTTPS 主机和 <code>/notify</code> 路径，不加查询参数。若启用固定地址，确保配置与此一致。</p>
       <p>可选 <code>RETURN_URL</code>、<code>METHOD</code>（默认 wxpay）和 <code>MONEY</code>（默认 1.00）。选择真实有效的商品金额，示例要求两位小数。把公网 HTTPS 的 /notify 反代到本机 127.0.0.1:8090/notify，保留查询参数且不要添加重定向或交互验证。</p>
       <pre><code>python3 merchant.py serve</code></pre>
@@ -362,7 +635,7 @@ function Docs() {
       <Example />
     </section>
     <section id="checklist" className="stack">
-      <h2>09　上线验收</h2>
+      <h2>11　上线验收</h2>
       <ol>
         <li>使用独立应用和获准测试的店铺，核对域名、公网证书、商品原价、支付方式、优先级、库存和可用额度。逐个测试实际启用的渠道。</li>
         <li>发起符合单价和起购量的小额订单。核对收款方、本金、手续费和实付。付款前用同一商户单号和相同字段重试，确认仍为同一网关订单。</li>
@@ -373,7 +646,7 @@ function Docs() {
       <pre><code>{`python3 -c 'import sqlite3; print(sqlite3.connect("merchant.sqlite").execute("SELECT ref, trade FROM deliveries").fetchall())'`}</code></pre>
     </section>
     <section id="troubleshooting" className="stack">
-      <h2>10　常见故障</h2>
+      <h2>12　常见故障</h2>
       <h3>验证码未收到或验证失败</h3>
       <p>检查邮箱拼写、垃圾邮件及最新一封邮件。注册、邮箱验证和登录分别完成 Cap，挑战和一次性凭据各有效 5 分钟。遇到频率限制请稍后重试，避免连续申请覆盖旧码。</p>
       <h3>TXT 一直未通过或地址未授权</h3>
@@ -387,21 +660,47 @@ function Docs() {
       <p>仍无法定位时，请将发生时间、网关单号和脱敏错误信息发至 <SupportEmail />。不要发送 KEY、Token、支付链接、二维码或验证码。</p>
     </section>
   </Reader>
+  {agentOrigin && <AgentGuideDialog origin={agentOrigin} close={() => setAgentOrigin(null)} />}
+  </>
 }
 
 export default function Public() {
+  const path = location.pathname.replace(/\/+$/, '')
+  const { theme, toggle } = useTheme()
   useEffect(() => {
     document.title = `${titles[path] || 'SelenPay Cloud 支付接入中间件'} · SelenPay Cloud`
-  }, [])
+  }, [path])
+  if (!path) {
+    return <>
+      <Home />
+      <ToastHost />
+    </>
+  }
   return <div className="public">
-    <header className="sp-between"><Brand /><nav className="row">
-      <a href="/docs">文档</a>
-      <a className="btn" href={path === '/login' ? '/register' : '/login'}>{path === '/login' ? '注册' : '登录'}</a>
-    </nav></header>
-    <main>{!path ? <Home /> : path === '/docs' ? <Docs />
+    <header>
+      <div className="public-header-inner">
+        <Brand />
+        <nav className="row">
+          <a href="/docs">接入文档</a>
+          <a href="/dashboard">控制台</a>
+          <ThemeToggle theme={theme} onToggle={toggle} />
+          <a className="btn primary" href={path === '/login' ? '/register' : '/login'}>{path === '/login' ? '注册账户' : '登录'}</a>
+        </nav>
+      </div>
+    </header>
+    <main>{path === '/docs' ? <Docs />
       : path === '/terms' || path === '/privacy' ? <Legal privacy={path === '/privacy'} />
-      : titles[path] ? <div className="auth-layout"><CharacterMoon /><Auth /></div>
+      : titles[path] ? <div className="auth-layout">
+        <div className="auth-showcase">
+          <Starfield density={85} />
+          <CharacterMoon />
+          <h2>SELENPAY CLOUD</h2>
+          <p>支付接入与回调中间件</p>
+        </div>
+        <Auth initialPath={path} />
+      </div>
       : <div className="sp-center">页面不存在<a href="/">返回首页</a></div>}</main>
     <SiteFooter />
+    <ToastHost />
   </div>
 }

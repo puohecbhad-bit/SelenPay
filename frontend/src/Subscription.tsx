@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { ArrowUpRight, RefreshCw } from 'lucide-react'
 import { api, type PageProps } from './api'
+import { toast } from './theme'
+import { statusTone } from './ui'
 import './subscription.css'
 
 export const plans = [
@@ -129,7 +131,9 @@ export default function Subscription({ state, refresh, children }: PageProps & {
     } catch (error) {
       revision.current++
       setLoading(false)
-      setFailure(`${(error as Error).message}。请先刷新订单，确认结果后再操作。`)
+      const msg = (error as Error).message
+      setFailure(`${msg}。请先刷新订单，确认结果后再操作。`)
+      toast.error(msg)
     }
     locked.current = false
     setAction(undefined)
@@ -143,11 +147,15 @@ export default function Subscription({ state, refresh, children }: PageProps & {
     setRedemption('')
     try {
       const result = await api<{ msg: string }>('/cloud/redeem', { code: code.trim() })
+      const msg = result.msg || '兑换成功'
       setCode('')
-      setRedemption(result.msg || '兑换成功')
+      setRedemption(msg)
+      toast.success(msg)
       await refresh()
     } catch (error) {
-      setRedemption((error as Error).message)
+      const msg = (error as Error).message
+      setRedemption(msg)
+      toast.error(msg)
     } finally {
       locked.current = false
       setAction(undefined)
@@ -190,7 +198,7 @@ export default function Subscription({ state, refresh, children }: PageProps & {
         {active ? <>
           <div className="sp-between">
             <b>{title(active.plan)} · {methods[active.method]}</b>
-            <span className="badge">{statuses[active.state]}</span>
+            <span className="badge" data-tone={statusTone(active.state)}>{statuses[active.state]}</span>
           </div>
           <small>订单号 {active.trade_no}</small>
           <div>本金 {amount(active.money)} · 渠道手续费 {amount(active.fee)} · 实付 {amount(active.pay_amount)}</div>
@@ -230,7 +238,7 @@ export default function Subscription({ state, refresh, children }: PageProps & {
           <td>{amount(order.money)}</td><td>{amount(order.fee)}</td><td>{amount(order.pay_amount)}</td>
           <td>{checkoutPath(order)
             ? <button className="btn" disabled={busy || !!failure} onClick={() => resume(order)}>待支付 · 继续支付</button>
-            : <span className="badge" data-paid={order.state === 'paid'}>{statuses[order.state]}</span>}</td>
+            : <span className="badge" data-tone={statusTone(order.state)}>{statuses[order.state]}</span>}</td>
         </tr>)}</tbody>
       </table></div> : data && !loading && !failure && <p className="muted">暂无套餐订单</p>}
     </section>

@@ -1,11 +1,21 @@
-.order-list form input { flex:1; min-width:min(100%,220px); max-width:480px }
-.order-list td { line-height:1.9 }
-.order-list .order-name,.order-list .log-reason,.order-list td small { white-space:normal; overflow-wrap:anywhere; max-width:300px }
-.order-list .order-name { display:block; min-width:140px }
-.order-list .log-reason { min-width:170px }
-.order-list table:has(button) :is(td,th):last-child { position:sticky; right:0; background:var(--bg); border-left:1px solid var(--line) }
-.order-list .btn { padding:8px 12px }
-@media(max-width:600px) {
-  .order-list form input { min-width:100% }
-  .order-list table:has(button) :is(td,th):last-child { position:static }
+.order-list form input { flex: 1; min-width: min(100%, 220px); max-width: 480px }
+.order-list td { line-height: 1.7 }
+.order-list .order-name, .order-list .log-reason, .order-list td small {
+  white-space: normal; overflow-wrap: anywhere; max-width: 300px;
+}
+.order-list .order-name { display: block; min-width: 140px; font-weight: 500; color: var(--text) }
+.order-list .log-reason { min-width: 170px }
+.order-list table:has(button) :is(td, th):last-child {
+  position: sticky; right: 0;
+  background: var(--surface);
+  border-left: 1px solid var(--line);
+}
+.order-list table:has(button) thead th:last-child { background: var(--surface-2) }
+.order-list table:has(button) tbody tr:hover td:last-child { background: var(--surface-hover) }
+.order-list .btn { padding: 5px 11px; font-size: 13px }
+.order-list .notify-link { display: inline-flex; text-decoration: none }
+.order-list .notify-link:hover .badge { filter: brightness(0.94) }
+@media (max-width: 600px) {
+  .order-list form input { min-width: 100% }
+  .order-list table:has(button) :is(td, th):last-child { position: static; border-left: 0 }
 }

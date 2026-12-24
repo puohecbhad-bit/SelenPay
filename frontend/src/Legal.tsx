@@ -4,8 +4,8 @@ import { CharacterMoon, SupportEmail } from './ui'
 export const policyVersion = '2026-12-19'
 type Chapter = [string, string, ReactNode]
 
-export function Reader({ title, intro, contents, children }: {
-  title: string; intro: string; contents: [string, string][]; children: ReactNode
+export function Reader({ title, intro, actions, contents, children }: {
+  title: string; intro: string; actions?: ReactNode; contents: [string, string][]; children: ReactNode
 }) {
   useEffect(() => {
     document.getElementById(location.hash.slice(1))?.scrollIntoView()
@@ -16,8 +16,9 @@ export function Reader({ title, intro, contents, children }: {
         <small>SelenPay Cloud　/　{policyVersion} 版</small>
         <h1>{title}</h1>
         <p>{intro}</p>
+        {actions && <div className="row" style={{ marginTop: 4 }}>{actions}</div>}
       </div>
-      <CharacterMoon />
+      <div className="reader-moon-orb"><CharacterMoon /></div>
     </header>
     <div className="reader-layout">
       <nav aria-label="本页目录">

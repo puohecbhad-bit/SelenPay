@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { ArrowLeft, Boxes, ExternalLink, KeyRound, Pencil, Plus, Radio, Store, X } from 'lucide-react'
+import { ArrowLeft, Bot, Boxes, Copy, ExternalLink, KeyRound, Pencil, Plus, Radio, Store, X } from 'lucide-react'
 import { api, type App, type FeeDefaults, type PageProps, type Shop, type ShopFee } from './api'
+import { AgentGuideDialog, modalOriginStyle, originFromEvent, type ModalOrigin } from './AgentGuide'
+import { toast } from './theme'
 import { CopyValue } from './ui'
 import './apps.css'
 
@@ -90,13 +92,23 @@ function productId(base: string, goods: string) {
   return match[2]
 }
 
-function MerchantCenter({ base, close }: { base: string; close: () => void }) {
+function MerchantCenter({ base, origin, close }: { base: string; origin?: ModalOrigin; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
+  const [closing, setClosing] = useState(false)
   const url = merchantPages.get(base)
   useEffect(() => { dialog.current?.showModal() }, [])
+  function dismiss() {
+    if (closing) return
+    setClosing(true)
+    window.setTimeout(() => close(), 170)
+  }
   if (!url) return null
-  return <dialog ref={dialog} className="card merchant-center" aria-labelledby="merchant-title"
-    onCancel={event => { event.stopPropagation(); close() }}>
+  return <dialog ref={dialog} className="card sp-dialog merchant-center"
+    data-closing={closing}
+    style={modalOriginStyle(origin)}
+    aria-labelledby="merchant-title"
+    onClick={event => { if (event.target === dialog.current) dismiss() }}
+    onCancel={event => { event.preventDefault(); event.stopPropagation(); dismiss() }}>
     <div className="sp-between">
       <div>
         <h2 id="merchant-title">{platformName(base)}商家中心</h2>
@@ -104,10 +116,10 @@ function MerchantCenter({ base, close }: { base: string; close: () => void }) {
       </div>
       <div className="row">
         <a className="btn" href={url} target="_blank" rel="noopener noreferrer">在新标签打开<ExternalLink /></a>
-        <button type="button" className="btn primary" onClick={close}><ArrowLeft />返回配置</button>
+        <button type="button" className="btn primary" onClick={dismiss}><ArrowLeft />返回配置</button>
       </div>
     </div>
-    <p className="muted">请在官方页面登录并创建商品，然后返回配置。SelenPay 不读取官方页面的登录信息。若页面无法加载或登录，请在新标签打开。</p>
+    <p className="muted">在官方页面登录并创建商品；无法加载时请在新标签打开（不读取登录态）。</p>
     <iframe title={`${platformName(base)}官方商家中心`} src={url}
       sandbox="allow-scripts allow-forms allow-same-origin allow-popups" referrerPolicy="no-referrer" />
   </dialog>
@@ -117,7 +129,7 @@ function ShopFields({ shop, enabled, apps, shops, feeDefaults, inspecting, setIn
   shop: Shop; enabled: boolean; apps: App[]; shops: Shop[]; feeDefaults: FeeDefaults; inspecting: boolean; setInspecting: (busy: boolean) => void
 }) {
   const [base, setBase] = useState(shop.base)
-  const [merchant, setMerchant] = useState(false)
+  const [merchantOrigin, setMerchantOrigin] = useState<ModalOrigin | null>(null)
   const [name, setName] = useState<string | undefined>(shop.name)
   const [goods, setGoods] = useState(shop.goods)
   const savedChannels = shopChannelList(shop)
@@ -210,9 +222,11 @@ function ShopFields({ shop, enabled, apps, shops, feeDefaults, inspecting, setIn
       <small>{shop.id ? '已有店铺不能更换平台。如需切换，请新建店铺。' : '切换平台会清空店铺 Token、商品和检测结果。'}</small>
     </label>
     <div className="merchant-entry">
-      <button type="button" className="btn" onClick={() => setMerchant(true)}><Store />打开商家中心</button>
-      <small>可在官方页面创建商品。{shop.id ? '返回后填写商品 ID。' : '返回后填写商品链接或 ID，即可自动检测，无需店铺 Token。'}</small>
-      {merchant && <MerchantCenter base={base} close={() => setMerchant(false)} />}
+      <button type="button" className="btn" onClick={e => setMerchantOrigin(originFromEvent(e) ?? { x: window.innerWidth / 2, y: window.innerHeight / 2 })}>
+        <Store />打开商家中心
+      </button>
+      <small>{shop.id ? '创建或查看商品 ID' : '创建商品后填链接或 ID 即可自动检测'}</small>
+      {merchantOrigin && <MerchantCenter base={base} origin={merchantOrigin} close={() => setMerchantOrigin(null)} />}
     </div>
     <div className="product-entry">
       <label>{shop.id ? '商品 ID' : '商品链接或 ID'}
@@ -387,11 +401,12 @@ function AppFields({ app, shops }: { app: App; shops: Shop[] }) {
 type Resource = App | Shop
 type Credentials = { pid: string; key?: string }
 
-function Editor({ item, state, close, refresh, onCreatedShop }: PageProps & {
-  item: Resource; close: () => void; onCreatedShop?: (name: string) => void
+function Editor({ item, origin, state, close, refresh, onCreatedShop }: PageProps & {
+  item: Resource; origin?: ModalOrigin; close: () => void; onCreatedShop?: (name: string) => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [busy, setBusy] = useState(false)
+  const [closing, setClosing] = useState(false)
   const [error, setError] = useState('')
   const [credentials, setCredentials] = useState<Credentials>()
   const [inspecting, setInspecting] = useState(false)
@@ -399,6 +414,11 @@ function Editor({ item, state, close, refresh, onCreatedShop }: PageProps & {
   const isApp = 'pid' in item
   const exists = isApp ? item.pid : item.id
   useEffect(() => { dialog.current?.showModal() }, [])
+  function dismiss() {
+    if (closing || busy) return
+    setClosing(true)
+    window.setTimeout(() => close(), 170)
+  }
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (busy || inspecting) return
@@ -427,8 +447,9 @@ function Editor({ item, state, close, refresh, onCreatedShop }: PageProps & {
         const result = await api<Credentials>('/cloud/app', {
           ...common, pid: item.pid, domains, methods, shops, notify_url, return_url, fixed, rotate,
         })
+        toast.success(exists ? '应用配置已保存' : '应用已创建')
         if (result.key) setCredentials(result)
-        else close()
+        else dismiss()
       } else {
         const base = item.id ? item.base : read('base')
         if (!platforms.has(base)) throw new Error('请选择数字发或 CatFK 店铺。')
@@ -461,7 +482,8 @@ function Editor({ item, state, close, refresh, onCreatedShop }: PageProps & {
           daily: read('daily'), single: read('single'),
         })
         if (!item.id) onCreatedShop?.(common.name)
-        close()
+        toast.success(item.id ? '店铺配置已保存' : '店铺已创建')
+        dismiss()
       }
       await refresh()
     } catch (error) {
@@ -470,25 +492,28 @@ function Editor({ item, state, close, refresh, onCreatedShop }: PageProps & {
       setBusy(false)
     }
   }
-  return <dialog ref={dialog} className="card resource-editor" aria-labelledby="editor-title"
-    onCancel={event => { if (busy || credentials) event.preventDefault(); else close() }}>
+  return <dialog ref={dialog} className="card sp-dialog resource-editor"
+    data-closing={closing}
+    style={modalOriginStyle(origin)}
+    aria-labelledby="editor-title"
+    onClick={event => { if (event.target === dialog.current && !busy && !credentials) dismiss() }}
+    onCancel={event => { event.preventDefault(); if (!busy && !credentials) dismiss() }}>
     {credentials?.key ? <div className="stack">
       <h2 id="editor-title">保存应用凭据</h2>
-      <p>密钥仅显示一次。请保存在服务端，切勿写入前端代码。</p>
+      <p>密钥仅显示一次，请保存在服务端，切勿写入前端。</p>
       <CopyValue label="PID" value={credentials.pid} />
       <CopyValue label="KEY" value={credentials.key} />
-      <button className="btn primary" onClick={close}>已保存，关闭</button>
+      <button className="btn primary" onClick={dismiss}>已保存，关闭</button>
     </div> : <form className="stack" onSubmit={save}>
       <div className="sp-between">
         <h2 id="editor-title">{exists ? '编辑' : '新建'}{isApp ? '应用' : '店铺'}</h2>
-        <button className="btn" type="button" disabled={busy} aria-label="关闭" onClick={close}><X /></button>
+        <button className="btn icon-btn" type="button" disabled={busy} aria-label="关闭" onClick={dismiss}><X size={15} /></button>
       </div>
       {isApp ? <>
         <label>应用名称<input name="name" required defaultValue={item.name} /></label>
         <AppFields app={item} shops={state.shops} />
       </> : <ShopFields shop={item} enabled={enabled} apps={state.apps} shops={state.shops} feeDefaults={state.fee_defaults} inspecting={inspecting} setInspecting={setInspecting} />}
       <label><input type="checkbox" name="enabled" checked={enabled} onChange={event => setEnabled(event.target.checked)} />启用{isApp ? '应用' : '店铺'}</label>
-      <small>取消启用后保存即可停用，历史订单仍可查单。</small>
       {error && <p role="alert">{error}</p>}
       <div className="sp-between">
         <button className="btn primary" disabled={busy || inspecting}>{busy ? '保存中…' : '保存配置'}</button>
@@ -498,101 +523,177 @@ function Editor({ item, state, close, refresh, onCreatedShop }: PageProps & {
   </dialog>
 }
 
-function Probe({ id }: { id: string }) {
+function Probe({ id, onResult }: { id: string; onResult: (msg: { tone: 'status' | 'alert'; text: string }) => void }) {
   const [busy, setBusy] = useState(false)
-  const [result, setResult] = useState('')
-  const [error, setError] = useState('')
-  return <>
-    <button className="btn" disabled={busy} onClick={async () => {
-      setBusy(true)
-      setResult('')
-      setError('')
-      try {
-        setResult((await api('/cloud/probe', { id })).msg)
-      } catch (error) {
-        setError((error as Error).message)
-      } finally {
-        setBusy(false)
-      }
-    }}><Radio />{busy ? '探测中…' : '探测'}</button>
-    {result && <small role="status">{result}</small>}
-    {error && <small role="alert">{error}</small>}
-  </>
+  return <button type="button" className="btn btn-sm" disabled={busy} onClick={async () => {
+    setBusy(true)
+    try {
+      const msg = (await api('/cloud/probe', { id })).msg
+      onResult({ tone: 'status', text: msg })
+      toast.success(msg)
+    } catch (error) {
+      const msg = (error as Error).message
+      onResult({ tone: 'alert', text: msg })
+      toast.error(msg)
+    } finally {
+      setBusy(false)
+    }
+  }}><Radio size={13} />{busy ? '探测中…' : '探测'}</button>
 }
 
-export default function Apps({ state, refresh }: PageProps) {
-  const [portal, setPortal] = useState<string>()
-  const isShop = location.pathname.replace(/\/+$/, '').endsWith('/shops')
-  const [item, setItem] = useState<Resource>()
+export default function Apps({ state, refresh, pathname, navigate }: PageProps) {
+  const [portal, setPortal] = useState<{ base: string; origin?: ModalOrigin }>()
+  const currentPath = (pathname ?? location.pathname).replace(/\/+$/, '')
+  const isShop = currentPath.endsWith('/shops')
+  const [editorState, setEditorState] = useState<{ item: Resource; origin?: ModalOrigin }>()
+  const [agentTarget, setAgentTarget] = useState<{ app: App; origin?: ModalOrigin }>()
   const [created, setCreated] = useState('')
+  const [probeNotes, setProbeNotes] = useState<Record<string, { tone: 'status' | 'alert'; text: string }>>({})
+  const [keyword, setKeyword] = useState('')
+  const [statusFilter, setStatusFilter] = useState<'all' | 'enabled' | 'disabled'>('all')
   const resources = isShop ? state.shops : state.apps
   const limit = isShop ? state.max_shops : state.max_apps
   const title = isShop ? '店铺' : '应用'
   const Icon = isShop ? Store : Boxes
   const needShop = !isShop && !state.shops.length
+  const go = (to: string) => (e: React.MouseEvent<HTMLAnchorElement>) => {
+    if (navigate && to.startsWith('/dashboard')) { e.preventDefault(); navigate(to) }
+  }
+  const q = keyword.trim().toLowerCase()
+  const filtered = resources.filter(resource => {
+    if (statusFilter === 'enabled' && !resource.enabled) return false
+    if (statusFilter === 'disabled' && resource.enabled) return false
+    if (!q) return true
+    const id = 'pid' in resource ? resource.pid : resource.id
+    const extra = 'pid' in resource ? resource.domains.join(' ') : `${resource.goods} ${platformName(resource.base)}`
+    return `${resource.name} ${id} ${extra}`.toLowerCase().includes(q)
+  })
+  async function copyId(label: string, id: string) {
+    try {
+      await navigator.clipboard.writeText(id)
+      toast.success(`已复制 ${label}：${id}`)
+    } catch {
+      toast.error('复制失败，请手动复制')
+    }
+  }
   return <div className="stack resources">
-    <div className="sp-between">
-      <span className="muted">{title}数量　{resources.length} / {limit}</span>
-      {needShop ? <a href="/dashboard/shops" className="btn primary">先添加店铺</a>
-        : resources.length >= limit ? <a href="/dashboard/billing">已达上限，查看套餐</a>
-        : <button className="btn primary" onClick={() => setItem(isShop ? blankShop : blankApp)}><Plus />新建{title}</button>}
-    </div>
-    {isShop && <div className="stack">
-      <div className="row" style={{flexWrap:'wrap'}}>
-        {Array.from(platforms, ([url, title]) => <button type="button" key={url} className="btn" onClick={() => setPortal(url)}><Store />{title}商家中心</button>)}
+    <div className="tunnel-toolbar">
+      <div className="n-tabs-rail" role="tablist" aria-label="资源切换">
+        <a href="/dashboard/apps" role="tab" aria-selected={!isShop} onClick={go('/dashboard/apps')}>
+          <Boxes size={15} /> 应用管理 ({state.apps.length}/{state.max_apps})
+        </a>
+        <a href="/dashboard/shops" role="tab" aria-selected={isShop} onClick={go('/dashboard/shops')}>
+          <Store size={15} /> 店铺管理 ({state.shops.length}/{state.max_shops})
+        </a>
       </div>
-      <small>在商家中心创建商品后，点击「新建店铺」，填写商品链接或 ID 即可自动检测，无需店铺 Token。</small>
-      {portal && <MerchantCenter base={portal} close={() => setPortal(undefined)} />}
+      <div className="row">
+        {isShop && Array.from(platforms, ([url, label]) => <button type="button" key={url} className="btn"
+          onClick={e => setPortal({ base: url, origin: originFromEvent(e) })}><Store size={14} />{label === 'CatFK' ? 'CatFK 商家中心' : `${label}商家中心`}</button>)}
+        {needShop ? <a href="/dashboard/shops" onClick={go('/dashboard/shops')} className="btn primary">先添加店铺</a>
+          : resources.length >= limit ? <a className="btn" href="/dashboard/billing" onClick={go('/dashboard/billing')}>已达上限 ({resources.length}/{limit}) · 升级套餐</a>
+          : <button className="btn primary" onClick={e => setEditorState({ item: isShop ? blankShop : blankApp, origin: originFromEvent(e) })}><Plus size={15} />新建{title}</button>}
+      </div>
+    </div>
+
+    {!!resources.length && <div className="tunnel-filters">
+      <input className="tunnel-search" type="search" value={keyword}
+        onChange={e => setKeyword(e.target.value)}
+        placeholder={isShop ? '搜索店铺名、ID、商品 ID…' : '搜索应用名、PID、域名…'} />
+      <div className="n-tabs-rail" role="tablist" aria-label="状态筛选">
+        {([['all', '全部'], ['enabled', '已启用'], ['disabled', '已停用']] as const).map(([key, label]) =>
+          <button key={key} type="button" role="tab" aria-selected={statusFilter === key}
+            onClick={() => setStatusFilter(key)}>{label}</button>)}
+      </div>
+      <small className="muted">显示 {filtered.length} / {resources.length} 项</small>
     </div>}
+
+    {isShop && portal && <MerchantCenter base={portal.base} origin={portal.origin} close={() => setPortal(undefined)} />}
     {isShop && created && <div className="card coverage-notice" role="status">
       <div className="sp-between">
         <b>店铺「{created}」已创建</b>
-        <button type="button" className="btn" aria-label="关闭提示" onClick={() => setCreated('')}><X /></button>
+        <button type="button" className="btn btn-sm" aria-label="关闭提示" onClick={() => setCreated('')}><X size={14} /></button>
       </div>
-      <p>新店铺不会自动加入应用。请到应用的「编辑 → 绑定店铺」勾选它，否则订单不会走这家店铺。</p>
-      {state.apps.length ? <a className="btn primary" href="/dashboard/apps">去绑定应用</a>
-        : <a className="btn primary" href="/dashboard/apps">去创建应用</a>}
+      <p>新店铺需在应用的「编辑 → 绑定店铺」中勾选后才会生效。</p>
+      {state.apps.length ? <a className="btn primary btn-sm" href="/dashboard/apps" onClick={go('/dashboard/apps')}>去绑定应用</a>
+        : <a className="btn primary btn-sm" href="/dashboard/apps" onClick={go('/dashboard/apps')}>去创建应用</a>}
     </div>}
-    {!resources.length && <div className="card sp-center">
-      <Icon size={32} /><h2>暂无{title}</h2>
-      <p className="muted">{isShop ? '添加数字发或 CatFK 店铺，选择已开通的渠道后自动匹配平台费率。' : '创建应用需要绑定店铺并验证回调域名。'}</p>
-    </div>}
-    <div className="grid">{resources.map(resource => {
+
+    {!resources.length ? <div className="card sp-center">
+      <Icon size={30} style={{ color: 'var(--muted)' }} /><h2>暂无{title}</h2>
+    </div> : !filtered.length ? <div className="card sp-center">
+      <b>没有匹配的{title}</b>
+      <button type="button" className="btn btn-sm" onClick={() => { setKeyword(''); setStatusFilter('all') }}>清除筛选</button>
+    </div> : <div className="tunnel-grid">{filtered.map(resource => {
       const app = 'pid' in resource
       const id = app ? resource.pid : resource.id
-      return <section key={id} className="card stack">
-        <div className="sp-between"><h2>{resource.name}</h2>
-          <span className="badge" data-paid={resource.enabled}>{resource.enabled ? '已启用' : '已停用'}</span>
+      return <section key={id} className="tunnel-card">
+        <div className="tunnel-card-head">
+          <div className="tunnel-card-title">
+            <span className="natfrp-dot" data-tone={resource.enabled ? 'success' : 'default'} aria-hidden="true" />
+            <h2 title={resource.name}>{resource.name}</h2>
+          </div>
+          <div className="row" style={{ gap: 6 }}>
+            <button type="button" className="tunnel-id-btn" title={`点击复制 ${app ? 'PID' : '店铺 ID'}`}
+              onClick={() => void copyId(app ? 'PID' : '店铺 ID', id)}>
+              #{id.length > 10 ? `${id.slice(0, 8)}…` : id} <Copy size={11} />
+            </button>
+            <span className="badge" data-tone={resource.enabled ? 'success' : 'default'}>{resource.enabled ? '已启用' : '已停用'}</span>
+          </div>
         </div>
-        <div className="muted">{app ? 'PID' : '店铺 ID'}　{id}</div>
-        {app ? <div>
-          <p>{resource.methods.map(method => methods[method]).join(' · ')}　{resource.shops.length} 家店铺</p>
-          <small>{resource.domains.join('、')}</small>
-          {(() => {
-            const missing = uncoveredMethods(resource.methods, resource.shops, state.shops)
-            return !!missing.length && <p role="alert" className="coverage-warning">
-              {missing.map(id => methods[id]).join('、')}没有可用的已绑定店铺，这类订单会建单失败。请编辑应用绑定对应店铺。
-            </p>
-          })()}
-        </div> : <div>
-          <p>{platformName(resource.base)} · {channelNames(resource)} · 优先级 {resource.priority}</p>
-          <p>{shopFeeText(resource)}</p>
-          {resource.enabled && !state.apps.some(item => item.shops.includes(resource.id)) &&
-            <p role="alert" className="coverage-warning">未绑定任何应用，不会被使用。请在<a href="/dashboard/apps">应用</a>里勾选它。</p>}
-          <small>商品 ID　{resource.goods} · {hasToken(resource) ? '已配置 Token' : '免 Token'}</small>
-          {!hasToken(resource) && <p className="muted">探测仅核对商品报价，请在商家中心确认渠道已开通。</p>}
-          {resource.base === catfk && <p className="muted">
-            {Number(resource.principal_limit) > 0
-              ? `单笔本金 ≤ ¥${resource.principal_limit}（不含手续费）`
-              : '单笔本金上限由平台判定'}
-          </p>}
-        </div>}
-        <div className="row">
-          <button className="btn" onClick={() => setItem(resource)}><Pencil />编辑</button>
-          {!app && <Probe id={id} />}
+        <div className="tunnel-card-body">
+          {app ? <>
+            <div className="channel-chips">
+              {resource.methods.map(m => <span key={m} className="badge" data-tone={m === 'alipay' ? 'info' : 'success'}>{methods[m]}</span>)}
+              <span className="badge">{resource.shops.length} 家店铺</span>
+              {resource.fixed && <span className="badge" data-tone="warning">固定回调</span>}
+            </div>
+            <div className="tunnel-meta">
+              <div className="tunnel-meta-row"><span>PID</span><b>{resource.pid}</b></div>
+              <div className="tunnel-meta-row"><span>回调域名</span><span>{resource.domains.join('、')}</span></div>
+            </div>
+            {(() => {
+              const missing = uncoveredMethods(resource.methods, resource.shops, state.shops)
+              return !!missing.length && <p role="alert" className="coverage-warning">
+                {missing.map(id => methods[id]).join('、')}没有可用的已绑定店铺，这类订单会建单失败。请编辑应用绑定对应店铺。
+              </p>
+            })()}
+          </> : <>
+            <div className="channel-chips">
+              <span className="badge">{platformName(resource.base)}</span>
+              {shopChannelList(resource).map(cid => <span key={cid} className="badge" data-tone={cid === '1' ? 'info' : 'success'}>
+                {channels[cid] ?? cid}
+              </span>)}
+              <span className="badge">优先级 {resource.priority}</span>
+            </div>
+            <div className="tunnel-meta">
+              <div className="tunnel-meta-row"><span>商品 ID</span><b>{resource.goods}</b></div>
+              <div className="tunnel-meta-row"><span>平台费率</span><span>{shopFeeText(resource)}</span></div>
+              <div className="tunnel-meta-row"><span>接入模式</span><span>{hasToken(resource) ? '已配置 Token' : '免 Token'}</span></div>
+              {resource.base === catfk && <div className="tunnel-meta-row">
+                <span>CatFK 本金上限</span>
+                <span>{Number(resource.principal_limit) > 0 ? `≤ ¥${resource.principal_limit}` : '由平台判定'}</span>
+              </div>}
+            </div>
+            {resource.enabled && !state.apps.some(item => item.shops.includes(resource.id)) &&
+              <p role="alert" className="coverage-warning">未绑定任何应用，不会被使用。请在<a href="/dashboard/apps" onClick={go('/dashboard/apps')}>应用管理</a>里勾选它。</p>}
+          </>}
+        </div>
+        <div className="tunnel-card-foot">
+          <button className="btn btn-sm" onClick={e => setEditorState({ item: resource, origin: originFromEvent(e) })}>
+            <Pencil size={13} />编辑配置
+          </button>
+          <div className="row" style={{ gap: 6 }}>
+            {app ? <button type="button" className="btn btn-sm"
+              onClick={e => setAgentTarget({ app: resource, origin: originFromEvent(e) })}>
+              <Bot size={13} />Agent 接入
+            </button> : <Probe id={id} onResult={note => setProbeNotes(prev => ({ ...prev, [id]: note }))} />}
+          </div>
+          {!app && probeNotes[id] && <small className="tunnel-probe-note" role={probeNotes[id].tone}>{probeNotes[id].text}</small>}
         </div>
       </section>
-    })}</div>
-    {item && <Editor item={item} state={state} refresh={refresh} close={() => setItem(undefined)} onCreatedShop={setCreated} />}
+    })}</div>}
+    {editorState && <Editor item={editorState.item} origin={editorState.origin} state={state} refresh={refresh}
+      close={() => setEditorState(undefined)} onCreatedShop={setCreated} />}
+    {agentTarget && <AgentGuideDialog app={agentTarget.app} origin={agentTarget.origin} close={() => setAgentTarget(undefined)} />}
   </div>
 }
