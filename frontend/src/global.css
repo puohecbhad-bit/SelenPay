@@ -865,8 +865,9 @@ body:has(dialog.sp-dialog[open]) { overflow: hidden }
   .natfrp-user-email { display: none }
   .natfrp-user-btn { padding: 2px }
   .grid { grid-template-columns: minmax(0, 1fr) }
-  .natfrp-profile-card { grid-template-columns: minmax(0, 1fr) }
-  .natfrp-moon-chip { display: none }
+  .natfrp-profile-card { grid-template-columns: minmax(0, 1fr) 76px; gap: 12px; align-items: start }
+  .natfrp-profile-card small { overflow-wrap: anywhere }
+  .natfrp-moon-chip { width: 76px; height: 76px; padding: 7px }
 }
 
 @media (prefers-reduced-motion: reduce) {

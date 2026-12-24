@@ -140,7 +140,7 @@ export function Legal({ privacy }: { privacy: boolean }) {
   const chapters = privacy ? privacyPolicy : terms
   return <Reader title={privacy ? '隐私政策' : '服务条款'}
     intro={privacy ? '了解从邮箱注册到付款回调，各方会收到哪些信息、保存多久，以及你可以怎样管理这些数据。'
-      : '连接店铺前，请了解收款分流、支付确认、套餐计费和商户对付款人的责任。'}
+      : '连接店铺前，请了解支付接入与路由调度、支付确认、套餐计费和商户对付款人的责任。'}
     contents={chapters.map(([id, label]) => [id, label])}>
     {chapters.map(([id, label, body]) => <section className="stack" id={id} key={id}>
       <h2>{label}</h2>{body}
